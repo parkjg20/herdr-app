@@ -18,8 +18,11 @@ export default class WorkspaceStatus extends View {
     if (checking()) return;
     for (const [name, every] of Object.entries(POLL)) {
       const load = (cx) => cx.spawn(async (cx) => {
-        try { this.usage[name] = await usage[name](); }
-        catch (e) { this.usage[name] = { error: String(e?.message ?? e) }; }
+        let next;
+        try { next = await usage[name](); }
+        catch (e) { next = { error: String(e?.message ?? e) }; }
+        // A failed ask keeps the last numbers rather than replacing them with an error.
+        this.usage[name] = next.error && this.usage[name]?.parts ? this.usage[name] : next;
         cx.notify();
       });
       load(cx);

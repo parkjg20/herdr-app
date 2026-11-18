@@ -14,6 +14,12 @@ const ps = (script) => exec("powershell", ["-NoProfile", "-Command", `[Console]:
 // the token (that would rotate Claude Code's refresh token); an expired one waits
 // for the next claude run.
 export async function claude() {
+  // The OMC statusline asks the same API on every render; reuse its answer while fresh (the API rate-limits with 429).
+  try {
+    const c = JSON.parse(await readTextFile(`${home()}/.claude/plugins/oh-my-claudecode/.usage-cache-anthropic.json`) ?? "null");
+    if (c?.data && !c.error && Date.now() - (c.lastSuccessAt ?? c.timestamp) < 600000)
+      return { parts: [part("5h", c.data.fiveHourPercent, c.data.fiveHourResetsAt), part("wk", c.data.weeklyPercent, c.data.weeklyResetsAt)] };
+  } catch {}
   let oauth;
   try { oauth = JSON.parse(await readTextFile(`${home()}/.claude/.credentials.json`) ?? "null")?.claudeAiOauth; } catch {}
   if (!oauth?.accessToken) return { error: "not signed in" };

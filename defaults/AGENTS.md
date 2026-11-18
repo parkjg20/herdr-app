@@ -211,7 +211,8 @@ Add a layout by writing a new file. The Files panel opens Markdown files rendere
 to switch to the raw text and back. It supports Windows folder paths with spaces,
 parentheses and apostrophes, and preserves Unicode file and folder names
 (including Chinese). Directory links expand as folders; their contents load
-only when expanded. For either panel, put `bare` in the layout block's
+only when expanded. Right-click a file or folder to copy its path or open a local item in VS Code.
+For either panel, put `bare` in the layout block's
 `content.props`. For example,
 `"content": { "mod": "files", "props": { "bare": true } }` drops the
 panel's border, rounded corners and background so the layout's surface
@@ -1093,6 +1094,9 @@ has 124 programs (agents, editors, runtimes, tools, databases, infra);
 
 ```json
 { "programs": {
+      "codex": {
+      "run": ["codex.cmd", "--no-daemon"]
+    },
     "lazygit": { "name": "Git", "tile": "#f05032" },
     "mytool": { "name": "My Tool", "icon": "my-icons/mytool.svg", "tint": true,
                 "tile": "#334155", "color": "#ffffff", "match": ["mytool-dev"] } },

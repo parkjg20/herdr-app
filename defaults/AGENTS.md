@@ -207,7 +207,8 @@ open. Other agent groups fold for the current session.
 
 Herdr also ships `terminals` ("Terminals", with tabs in the title bar and
 a space picker) and `win98` ("Herdr 98", a desktop in the `win98` mod).
-Add a layout by writing a new file. The Files panel supports Windows folder paths with spaces,
+Add a layout by writing a new file. The Files panel opens Markdown files rendered, with a Source button
+to switch to the raw text and back. It supports Windows folder paths with spaces,
 parentheses and apostrophes, and preserves Unicode file and folder names
 (including Chinese). Directory links expand as folders; their contents load
 only when expanded. For either panel, put `bare` in the layout block's

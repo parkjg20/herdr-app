@@ -1,0 +1,45 @@
+// Subscription usage of the local coding agents, read from where each CLI keeps it.
+// Each reader resolves to { parts: [{ label, used, reset }] } (percent used, epoch ms) or { error }.
+import { exec, readTextFile, home } from "herdr";
+
+const ms = (v) => (v == null ? null : typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(v));
+// A window that already reset is at 0, whatever the last report said.
+const part = (label, used, reset) => {
+  const at = ms(reset);
+  return { label, used: typeof used !== "number" ? null : at && at < Date.now() ? 0 : Math.round(used), reset: at };
+};
+const ps = (script) => exec("powershell", ["-NoProfile", "-Command", `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ${script}`], { timeout: 90000 });
+
+// Claude Code: the OAuth usage endpoint with the CLI's own token. Never refreshes
+// the token (that would rotate Claude Code's refresh token); an expired one waits
+// for the next claude run.
+export async function claude() {
+  let oauth;
+  try { oauth = JSON.parse(await readTextFile(`${home()}/.claude/.credentials.json`) ?? "null")?.claudeAiOauth; } catch {}
+  if (!oauth?.accessToken) return { error: "not signed in" };
+  if (oauth.expiresAt && oauth.expiresAt < Date.now()) return { error: "token expired" };
+  const r = await fetch("https://api.anthropic.com/api/oauth/usage", {
+    headers: { Authorization: `Bearer ${oauth.accessToken}`, "anthropic-beta": "oauth-2025-04-20" },
+  });
+  if (!r.ok) return { error: `HTTP ${r.status}` };
+  const j = await r.json();
+  return { parts: [part("5h", j.five_hour?.utilization, j.five_hour?.resets_at), part("wk", j.seven_day?.utilization, j.seven_day?.resets_at)] };
+}
+
+// Codex: the last rate_limits event in the newest session logs (only as fresh as the last codex turn).
+function find(o, key) {
+  if (!o || typeof o !== "object") return null;
+  if (key in o) return o[key];
+  for (const v of Object.values(o)) { const f = find(v, key); if (f) return f; }
+  return null;
+}
+
+export async function codex() {
+  const dir = `${home().replace(/'/g, "''")}\\.codex\\sessions`;
+  const r = await ps(`Get-ChildItem -LiteralPath '${dir}' -Recurse -File -Filter *.jsonl -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 5 | ForEach-Object { Select-String -LiteralPath $_.FullName -Pattern '"rate_limits":{"' -SimpleMatch | Select-Object -Last 1 } | Select-Object -First 1 | ForEach-Object { $_.Line }`);
+  const line = r.stdout.trim();
+  if (r.code !== 0 || !line) return { error: "no codex sessions" };
+  const rl = find(JSON.parse(line), "rate_limits");
+  if (!rl?.primary) return { error: "no usage yet" };
+  return { parts: [part("5h", rl.primary.used_percent, rl.primary.resets_at), part("wk", rl.secondary?.used_percent, rl.secondary?.resets_at)] };
+}

@@ -184,7 +184,7 @@ writing a new file. The Files panel opens Markdown files rendered, with a Source
 to switch to the raw text and back. It supports Windows folder paths with spaces,
 parentheses and apostrophes, and preserves Unicode file and folder names
 (including Chinese). Directory links expand as folders; their contents load
-only when expanded. Right-click a file or folder to copy its path or open a local item in VS Code.
+only when expanded. Right-click a file or folder to copy its path or open a local item in VS Code; on Windows, a local folder also opens in File Explorer and a local file in the default browser.
 
 **Herdr's own layouts and mods are read-only.** They are replaced whole
 on every start. Use settings.json for look (fonts, sizes, theme, colors,

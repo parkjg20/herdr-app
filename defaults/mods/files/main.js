@@ -159,7 +159,7 @@ export default class Files extends View {
         .on_click((_e, cx) => entry.dir ? this.toggle(path, cx) : this.show(path, cx))
         .on_mouse_down("right", (_e, cx) => {
           cx.stop_propagation();
-          openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "file", target: { path: `${this.root}/${path}`, on: this.on } } });
+          openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "file", target: { path: `${this.root}/${path}`, on: this.on, dir: entry.dir } } });
         })
         .child(entry.dir ? svg(`mods/files/chevron-${open ? "down" : "right"}.svg`).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
         .child(svg(`mods/files/${entry.dir ? "folder" : "file"}.svg`).size(14).flex_none().text_color(t.muted))

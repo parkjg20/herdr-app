@@ -64,6 +64,8 @@ function items(p, git) {
     case "file":
       return [
         ...(!tg.on ? [["Open in VS Code", "file.vscode", { path: tg.path }]] : []),
+        ...(!tg.on && tg.dir && window()?.platform === "windows" ? [["Open in File Explorer", "file.explorer", { path: tg.path }]] : []),
+        ...(!tg.on && !tg.dir && window()?.platform === "windows" ? [["Open in default browser", "file.browser", { path: tg.path }]] : []),
         ["Copy path", "file.copy", { path: tg.path }],
       ];
     case "space":
@@ -94,6 +96,39 @@ async function openInVSCode(path) {
     if (result.code !== 0) throw new Error(result.stderr.trim() || `Exit code ${result.code}`);
   } catch (error) {
     notify({ title: "Could not open VS Code", body: String(error), level: "error" });
+  }
+}
+
+async function openInExplorer(path) {
+  try {
+    // explorer.exe exits 1 even after opening the folder, so only a failed start counts.
+    await exec("explorer.exe", [path.replace(/\//g, "\\")]);
+  } catch (error) {
+    notify({ title: "Could not open File Explorer", body: String(error), level: "error" });
+  }
+}
+
+// The https handler's program, not the file's own association (a .md would open an editor).
+async function defaultBrowser() {
+  // Newer Windows 11 builds keep the choice in UserChoiceLatest and leave UserChoice stale.
+  const key = "HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https";
+  const progIdIn = async (sub) => (await exec("reg", ["query", `${key}\\${sub}`, "/v", "ProgId"])).stdout.match(/ProgId\s+REG_SZ\s+(\S+)/)?.[1];
+  const progId = (await progIdIn("UserChoiceLatest\\ProgId")) ?? (await progIdIn("UserChoice"));
+  if (!progId) throw new Error("No default browser is set");
+  const open = await exec("reg", ["query", `HKCR\\${progId}\\shell\\open\\command`, "/ve"]);
+  const line = open.stdout.match(/REG_SZ\s+(.+)/)?.[1]?.trim() ?? "";
+  const exe = line.match(/^"([^"]+)"/)?.[1] ?? line.split(/\s+/)[0];
+  if (!exe) throw new Error(`No open command for ${progId}`);
+  return exe;
+}
+
+async function openInBrowser(path) {
+  try {
+    // start returns at once; exec on the browser itself would wait until it quits.
+    const result = await exec("cmd", ["/d", "/c", "start", "", await defaultBrowser(), path.replace(/\//g, "\\")]);
+    if (result.code !== 0) throw new Error(result.stderr.trim() || `Exit code ${result.code}`);
+  } catch (error) {
+    notify({ title: "Could not open the browser", body: String(error), level: "error" });
   }
 }
 
@@ -133,6 +168,8 @@ export default class Menu extends View {
     if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
     else if (it[1] === "file.copy") cx.write_to_clipboard(it[2].path);
     else if (it[1] === "file.vscode") void openInVSCode(it[2].path);
+    else if (it[1] === "file.explorer") void openInExplorer(it[2].path);
+    else if (it[1] === "file.browser") void openInBrowser(it[2].path);
     else run(it[1], it[2]);
   }
 

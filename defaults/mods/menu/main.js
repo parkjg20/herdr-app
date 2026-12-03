@@ -164,12 +164,13 @@ export default class Menu extends View {
   choose(i, cx) {
     const it = items(props(), this.git)[i];
     if (!it) return;
-    closeOverlay(props()?.overlay);
+    const overlay = props()?.overlay;
+    // A closed overlay's pending exec never settles, so open first and close after.
+    const open = { "file.vscode": openInVSCode, "file.explorer": openInExplorer, "file.browser": openInBrowser }[it[1]];
+    if (open) return void open(it[2].path).finally(() => closeOverlay(overlay));
+    closeOverlay(overlay);
     if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
     else if (it[1] === "file.copy") cx.write_to_clipboard(it[2].path);
-    else if (it[1] === "file.vscode") void openInVSCode(it[2].path);
-    else if (it[1] === "file.explorer") void openInExplorer(it[2].path);
-    else if (it[1] === "file.browser") void openInBrowser(it[2].path);
     else run(it[1], it[2]);
   }
 

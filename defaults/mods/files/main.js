@@ -183,6 +183,9 @@ export default class Files extends View {
           .on_click((_e, cx) => { this.mdSource = !this.mdSource; cx.notify(); })
           .child(this.mdSource ? "Preview" : "Source"))))
       .when(!this.file, el => el.child(v_flex().id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().p(6).children(this.rows("", 0, [], t))
+        .on_mouse_down("right", () => {
+          if (this.root) openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "file", target: { path: this.root, on: this.on, dir: true } } });
+        })
         .when(Boolean(this.error) || !this.entries.get("")?.length, el => el.child(div().p(8).text_size(12).text_color(t.dim).child(this.error || (this.loading ? "Loading files…" : this.root ? "No files" : "No folder"))))
         .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total")))))
       .when(Boolean(this.file), el => el.child(!this.code ? div().p(12).text_color(t.dim).child(this.fileError || "Loading file…")

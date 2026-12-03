@@ -221,7 +221,9 @@ panel's border, rounded corners and background so the layout's surface
 shows through. It uses a 32 pt header without a line beneath it.
 
 Personal layouts can also use the shipped `spaces`, `agents`, `tabs`,
-`pane`, `workspace-chrome`, and `workspace-status` mods.
+`pane`, `workspace-chrome`, and `workspace-status` mods. `workspace-status`
+shows Claude and Codex usage percentages with the time remaining until each
+known quota reset.
 
 **Herdr's own layouts and mods are read-only.** They are replaced whole
 on every start. Use settings.json for look (fonts, sizes, theme, colors,

@@ -53,6 +53,13 @@ Edited keys files are never replaced. Keep release originals in
 
 ## Platform differences
 
+For every source-code change, consider both Windows and macOS during design
+and implementation, even when working on only one of them. Check affected
+assumptions about paths, shells and commands, keyboard shortcuts, and native
+APIs before choosing an approach. Use shared code where behavior is the same.
+Run the relevant checks on the available OS and report which OS was tested
+and which still needs native verification.
+
 Gate per OS only where the OS really behaves differently. A one-line
 `cfg!(windows)` next to the quirk is fine, with a comment saying why; anything
 bigger goes behind one small module per concern rather than `#[cfg]` spread

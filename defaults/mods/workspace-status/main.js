@@ -16,6 +16,7 @@ export default class WorkspaceStatus extends View {
   init(_props, cx) {
     this.usage = {};
     if (checking()) return;
+    cx.timer.every(60000, (cx) => cx.notify());
     for (const [name, every] of Object.entries(POLL)) {
       const load = (cx) => cx.spawn(async (cx) => {
         let next;
@@ -30,16 +31,14 @@ export default class WorkspaceStatus extends View {
     }
   }
 
-  // "Claude 5h 56% · wk 8%"; hovered, when each window resets.
+  // "Claude 5h 56% (2h 15m) · wk 8% (2d 3h)".
   meter(t, name) {
     const u = this.usage[name];
     const worst = Math.max(0, ...(u?.parts ?? []).map((p) => p.used ?? 0));
     const color = u?.error ? t.dim : worst >= 90 ? t.blocked : worst >= 70 ? t.working : t.muted;
-    const hovered = this.hovered === name;
     const text = !u ? "…" : u.error ? u.error
-      : u.parts.map((p) => `${p.label} ${p.used ?? "?"}%${hovered && p.reset ? ` (${left(p.reset)})` : ""}`).join(" · ");
+      : u.parts.map((p) => `${p.label} ${p.used ?? "?"}%${Number.isFinite(p.reset) ? ` (${left(p.reset)})` : ""}`).join(" · ");
     return h_flex().id(`usage-${name}`).gap(5).items_center().text_color(color)
-      .on_hover((h, cx) => { this.hovered = h ? name : null; cx.notify(); })
       .child(div().text_color(t.foreground).child(NAMES[name])).child(text);
   }
 

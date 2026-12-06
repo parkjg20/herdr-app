@@ -1,6 +1,6 @@
 // Subscription usage of the local coding agents, read from where each CLI keeps it.
 // Each reader resolves to { parts: [{ label, used, reset }] } (percent used, epoch ms) or { error }.
-import { exec, readTextFile, home } from "herdr";
+import { exec, readTextFile, home, window } from "herdr";
 
 const ms = (v) => (v == null ? null : typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(v));
 // A window that already reset is at 0, whatever the last report said.
@@ -8,6 +8,7 @@ const part = (label, used, reset) => {
   const at = ms(reset);
   return { label, used: typeof used !== "number" ? null : at && at < Date.now() ? 0 : Math.round(used), reset: at };
 };
+const platform = () => window()?.platform;
 const ps = (script) => exec("powershell", ["-NoProfile", "-Command", `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ${script}`], { timeout: 90000 });
 
 // Claude Code: the OAuth usage endpoint with the CLI's own token. Never refreshes
@@ -20,8 +21,14 @@ export async function claude() {
     if (c?.data && !c.error && Date.now() - (c.lastSuccessAt ?? c.timestamp) < 600000)
       return { parts: [part("5h", c.data.fiveHourPercent, c.data.fiveHourResetsAt), part("wk", c.data.weeklyPercent, c.data.weeklyResetsAt)] };
   } catch {}
+  // Windows and Linux keep the token in a file; macOS keeps it in the login keychain.
   let oauth;
-  try { oauth = JSON.parse(await readTextFile(`${home()}/.claude/.credentials.json`) ?? "null")?.claudeAiOauth; } catch {}
+  try {
+    const raw = platform() === "macos"
+      ? (await exec("security", ["find-generic-password", "-s", "Claude Code-credentials", "-w"])).stdout
+      : await readTextFile(`${home()}/.claude/.credentials.json`);
+    oauth = JSON.parse(raw || "null")?.claudeAiOauth;
+  } catch {}
   if (!oauth?.accessToken) return { error: "not signed in" };
   if (oauth.expiresAt && oauth.expiresAt < Date.now()) return { error: "token expired" };
   const r = await fetch("https://api.anthropic.com/api/oauth/usage", {
@@ -40,9 +47,16 @@ function find(o, key) {
   return null;
 }
 
-export async function codex() {
+function codexWindows() {
   const dir = `${home().replace(/'/g, "''")}\\.codex\\sessions`;
-  const r = await ps(`Get-ChildItem -LiteralPath '${dir}' -Recurse -File -Filter *.jsonl -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 5 | ForEach-Object { Select-String -LiteralPath $_.FullName -Pattern '"rate_limits":{"' -SimpleMatch | Select-Object -Last 1 } | Select-Object -First 1 | ForEach-Object { $_.Line }`);
+  return ps(`Get-ChildItem -LiteralPath '${dir}' -Recurse -File -Filter *.jsonl -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 5 | ForEach-Object { Select-String -LiteralPath $_.FullName -Pattern '"rate_limits":{"' -SimpleMatch | Select-Object -Last 1 } | Select-Object -First 1 | ForEach-Object { $_.Line }`);
+}
+
+// The newest five logs by change time, last rate_limits line of each, first hit.
+export async function codex() {
+  const r = platform() === "windows" ? await codexWindows() : await exec("sh", ["-c",
+    `find "$1/.codex/sessions" -type f -name '*.jsonl' -print0 2>/dev/null | xargs -0 ls -t 2>/dev/null | head -n 5 | while IFS= read -r f; do grep -F '"rate_limits":{"' "$f" | tail -n 1; done | head -n 1`,
+    "sh", home()], { timeout: 90000 });
   const line = r.stdout.trim();
   if (r.code !== 0 || !line) return { error: "no codex sessions" };
   const rl = find(JSON.parse(line), "rate_limits");

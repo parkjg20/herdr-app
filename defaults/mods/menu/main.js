@@ -5,7 +5,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, notify, window } from "herdr";
+import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, panes, exec, notify, window, setShared } from "herdr";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s) {
@@ -63,6 +63,7 @@ function items(p, git) {
       ];
     case "file":
       return [
+        ...(tg.dir && tg.refresh ? [["Refresh Directory", "file.refresh", { token: tg.refresh }]] : []),
         ...(!tg.on ? [["Open in VS Code", "file.vscode", { path: tg.path }]] : []),
         ...(!tg.on && tg.dir && window()?.platform === "windows" ? [["Open in File Explorer", "file.explorer", { path: tg.path }]] : []),
         ...(!tg.on && !tg.dir && window()?.platform === "windows" ? [["Open in default browser", "file.browser", { path: tg.path }]] : []),
@@ -133,6 +134,7 @@ async function openInBrowser(path) {
 }
 
 function menuIcon(command, args) {
+  if (command === "file.refresh") return "mods/files/refresh.svg";
   const name = command.endsWith(".close") ? "x" : command.endsWith(".rename") ? "square-pen" : command.endsWith(".new") ? "plus" : command === "worktree" ? "git-branch" : command === "app.help" ? "terminal" : command === "app.theme" ? "settings" : command === "pane.split" ? (args?.direction === "down" ? "panel-bottom" : "panel-right") : command === "pane.zoom" ? "square" : "terminal";
   return `mods/workspace-chrome/${name}.svg`;
 }
@@ -171,6 +173,7 @@ export default class Menu extends View {
     closeOverlay(overlay);
     if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
     else if (it[1] === "file.copy") cx.write_to_clipboard(it[2].path);
+    else if (it[1] === "file.refresh") setShared("files.refresh", it[2].token);
     else run(it[1], it[2]);
   }
 

@@ -16,6 +16,101 @@ const directory = loadDirectory(
   process.platform === "win32" ? "windows" : process.platform,
 );
 
+const browser = (exec: Function) => {
+  const Files = new Function("View", "exec", "window", "key", source
+    .slice(source.indexOf("const PER_FOLDER"), source.indexOf("  show(path, cx)"))
+    .replace("export default class Files", "class Files") +
+    "}; return Files;")(class {}, exec, () => ({ platform: "linux" }), () => "test");
+  const view = new Files();
+  const tasks: Promise<void>[] = [];
+  const cx = { spawn: (fn: Function) => tasks.push(Promise.resolve().then(() => fn(cx))), notify() {} };
+  view.context = { key: "test", cwd: "/root" };
+  view.entries = new Map();
+  view.folders = new Set();
+  view.queued = new Set();
+  view.show = (file: string | null) => { view.file = file; };
+  view.watch = () => {};
+  return { view, cx, done: async () => { await Promise.all(tasks.splice(0)); } };
+};
+
+test("Files refreshes just the requested subtree and keeps its closed children lazy", async () => {
+  const reads: string[] = [];
+  const { view, cx, done } = browser(async (_command: string, args: string[]) => {
+    const path = args.at(-1)!;
+    reads.push(path);
+    if (path.endsWith("/gone")) return { code: 3, stdout: "", stderr: "" };
+    if (path.endsWith("/open")) return { code: 0, stdout: "f\0keep.txt\0", stderr: "" };
+    return { code: 0, stdout: "d\0open\0d\0closed\0d\0gone\0", stderr: "" };
+  });
+  view.folders = new Set(["dir", "dir/open", "dir/gone", "other"]);
+  view.file = "dir/open/keep.txt";
+  const other = [{ name: "cached", dir: false }];
+  view.entries.set("other", other);
+  view.requestRefresh("dir", cx);
+  await done();
+  expect(reads).toEqual(["/root/dir", "/root/dir/open", "/root/dir/gone"]);
+  expect(view.entries.get("other")).toBe(other);
+  expect(view.entries.get("dir").map((entry: { name: string }) => entry.name)).toEqual(["closed", "open"]);
+  expect(view.folders.has("dir/gone")).toBe(false);
+  expect(view.file).toBe("dir/open/keep.txt");
+  expect(view.error).toBeNull();
+});
+
+test("Files root refresh keeps expanded paths after a case-only rename and keeps unreadable folders cached", async () => {
+  const reads: string[] = [];
+  const { view, cx, done } = browser(async (command: string, args: string[]) => {
+    if (command === "git") return { code: 1 };
+    const path = args.at(-1)!;
+    reads.push(path);
+    if (path === "/root") return { code: 0, stdout: "d\0Renamed\0d\0denied\0", stderr: "" };
+    if (path.endsWith("/denied")) return { code: 1, stdout: "", stderr: "permission denied" };
+    return { code: 0, stdout: "f\0Readme.txt\0", stderr: "" };
+  });
+  view.folders = new Set(["renamed", "deleted", "denied"]);
+  view.file = "renamed/readme.txt";
+  view.entries.set("", [{ name: "renamed", dir: true }]);
+  const denied = [{ name: "cached", dir: false }];
+  view.entries.set("denied", denied);
+  view.requestRefresh("", cx);
+  await done();
+  expect(reads.sort()).toEqual(["/root", "/root/Renamed", "/root/denied"]);
+  expect([...view.folders].sort()).toEqual(["Renamed", "denied"]);
+  expect(view.entries.get("denied")).toBe(denied);
+  expect(view.file).toBe("Renamed/Readme.txt");
+  expect(view.error).toContain("permission denied");
+});
+
+test("Files distinguishes missing directories and paths replaced by files from empty directories", async () => {
+  const root = await mkdtemp(join(tmpdir(), "herdr-files-missing-"));
+  try {
+    const removed = join(root, "removed");
+    await mkdir(removed);
+    expect(await directory(removed, null)).toEqual([]);
+    await rm(removed, { recursive: true });
+    expect(await directory(removed, null)).toBeNull();
+    await writeFile(removed, "file");
+    expect(await directory(removed, null)).toBeNull();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Files refresh follows a directory link and detects when its target disappears", async () => {
+  const root = await mkdtemp(join(tmpdir(), "herdr-files-refresh-link-"));
+  try {
+    const target = join(root, "target");
+    const link = join(root, "link");
+    await mkdir(target);
+    await writeFile(join(target, "file.txt"), "file");
+    await symlink(target, link, process.platform === "win32" ? "junction" : "dir");
+    expect(await directory(root + "/link", null)).toEqual([{ name: "file.txt", dir: false }]);
+    await rm(target, { recursive: true });
+    expect(await directory(root + "/link", null)).toBeNull();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("Files retries a remote Windows directory with PowerShell on that machine", async () => {
   const calls: { command: string; args: string[]; on: string }[] = [];
   const list = loadDirectory(async (command: string, args: string[], options: { on: string }) => {

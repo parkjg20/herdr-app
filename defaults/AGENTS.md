@@ -1500,6 +1500,10 @@ All of it is in `herdr.d.ts`. In short:
   `cx.spawn(async (cx) => { for (;;) { await watchFolder(dir); this.reload(); cx.notify(); } })`.
   Files and Changes coalesce watch events and poll while the window is focused.
   Polling starts at 10 seconds, and both kinds of refresh wait longer after slow Git scans.
+  The Files toolbar refreshes the open folder and its expanded directories.
+  Right-click a directory and choose **Refresh Directory** to refresh only that
+  directory and its expanded descendants. Right-click empty tree space to
+  refresh the open folder.
 - Window title: `setWindowTitle(title)` sets the OS window's title, which window switchers,
   taskbars and time trackers read. The last call wins; `null` restores `Herdr`. Call it when the
   title changes, not on every render.

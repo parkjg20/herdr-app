@@ -36,6 +36,11 @@ function items(p, git) {
       // no pane to split, zoom or close: its pane is the block's id.
       const inTab = panes().some((pane) => pane.pane === tg.pane);
       return [
+        ...(tg.file ? [
+          ["Open file in VS Code", "file.vscode", { path: tg.file }],
+          ["Open file in Browser", "file.browser", { path: tg.file }],
+          ["Open file in " + (window()?.platform === "windows" ? "Notepad" : "Text Editor"), "file.notepad", { path: tg.file }],
+        ] : []),
         ...(inTab
           ? [
               ["Rename", "pane.rename", { pane: tg.pane }],
@@ -125,11 +130,48 @@ async function defaultBrowser() {
 
 async function openInBrowser(path) {
   try {
-    // start returns at once; exec on the browser itself would wait until it quits.
-    const result = await exec("cmd", ["/d", "/c", "start", "", await defaultBrowser(), path.replace(/\//g, "\\")]);
+    const platform = window()?.platform;
+    if (platform === "windows") return await startWindowsFile(await defaultBrowser(), path);
+    const result = platform === "macos"
+      ? await exec("open", ["-a", "Safari", path])
+      : await openLinuxBrowser(path);
     if (result.code !== 0) throw new Error(result.stderr.trim() || `Exit code ${result.code}`);
   } catch (error) {
     notify({ title: "Could not open the browser", body: String(error), level: "error" });
+  }
+}
+
+async function openLinuxBrowser(path) {
+  const browser = await exec("xdg-settings", ["get", "default-web-browser"]);
+  const desktop = browser.stdout.trim();
+  if (browser.code !== 0 || !desktop.endsWith(".desktop")) throw new Error("No default browser is set");
+  const uri = "file://" + path.split("/").map(encodeURIComponent).join("/");
+  return exec("gtk-launch", ["--", desktop, uri]);
+}
+
+async function startWindowsFile(program, path) {
+  // Pass filenames as UTF-16 code units so PowerShell only sees data.
+  const literal = value => {
+    const units = Array.from({ length: value.length }, (_, i) => value.charCodeAt(i));
+    return `[string]::new([char[]](${units.join(",")}))`;
+  };
+  const file = literal(path.replace(/\//g, "\\"));
+  const result = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    `Start-Process -ErrorAction Stop -FilePath (${literal(program)}) -ArgumentList ([char]34 + ${file} + [char]34)`]);
+  if (result.code !== 0) throw new Error(result.stderr.trim() || `Exit code ${result.code}`);
+}
+
+async function openInNotepad(path) {
+  const platform = window()?.platform;
+  const editor = platform === "windows" ? "Notepad" : platform === "macos" ? "TextEdit" : "Text Editor";
+  try {
+    if (platform === "windows") return await startWindowsFile("notepad.exe", path);
+    const result = platform === "macos"
+      ? await exec("open", ["-a", editor, path])
+      : await exec("gtk-launch", ["--", "org.gnome.TextEditor.desktop", path]);
+    if (result.code !== 0) throw new Error(result.stderr.trim() || `Exit code ${result.code}`);
+  } catch (error) {
+    notify({ title: `Could not open ${editor}`, body: String(error), level: "error" });
   }
 }
 
@@ -168,7 +210,7 @@ export default class Menu extends View {
     if (!it) return;
     const overlay = props()?.overlay;
     // A closed overlay's pending exec never settles, so open first and close after.
-    const open = { "file.vscode": openInVSCode, "file.explorer": openInExplorer, "file.browser": openInBrowser }[it[1]];
+    const open = { "file.vscode": openInVSCode, "file.explorer": openInExplorer, "file.browser": openInBrowser, "file.notepad": openInNotepad }[it[1]];
     if (open) return void open(it[2].path).finally(() => closeOverlay(overlay));
     closeOverlay(overlay);
     if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });

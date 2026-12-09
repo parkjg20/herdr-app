@@ -77,7 +77,7 @@ pub enum TerminalEvent {
     /// The program ended.
     Ended,
     /// Right-click where the program doesn't take the mouse: the pane menu.
-    ContextMenu(Point<Pixels>),
+    ContextMenu(Point<Pixels>, Option<PathBuf>),
     /// Something the person asked for failed: an error toast.
     Notice { title: String, body: String },
 }
@@ -1138,6 +1138,29 @@ impl TerminalView {
     /// The pointer is over the pane: pressing or letting go of the link key redraws it.
     pub fn hovered(&self) -> bool {
         self.grid.borrow().hover.is_some()
+    }
+
+    /// The existing local file a right-click points at: the selected text, else the link under the pointer.
+    fn context_file(&self, pos: Point<Pixels>) -> Option<PathBuf> {
+        if self.address.contains('/') {
+            return None;
+        }
+        let selection = self.grid.borrow().vt.selection_text();
+        let target = if let Some(selection) = selection.filter(|text| !text.trim().is_empty()) {
+            let text = selection.trim();
+            let text = text.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+                .or_else(|| text.strip_prefix('\'').and_then(|s| s.strip_suffix('\''))).unwrap_or(text);
+            links::resolve(text, self.cwd.as_deref()).native
+        } else {
+            match self.link_at(pos)?.0 {
+                LinkTarget::External(click) => click.native,
+                LinkTarget::Terminal(_) => None,
+            }
+        };
+        match target {
+            Some(links::Target::File(path)) if path.is_file() => Some(path),
+            _ => None,
+        }
     }
 
     /// The link at a window position, and where it shows.
@@ -2580,7 +2603,7 @@ impl Render for TerminalView {
                 if this.right_click_to_program && this.takes_mouse(ev.modifiers) {
                     this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers);
                 } else {
-                    cx.emit(TerminalEvent::ContextMenu(ev.position));
+                    cx.emit(TerminalEvent::ContextMenu(ev.position, this.context_file(ev.position)));
                 }
             }))
             .on_mouse_down(MouseButton::Middle, cx.listener(|this, ev: &MouseDownEvent, _, _cx| {

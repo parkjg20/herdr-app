@@ -1597,8 +1597,12 @@ impl AppWindow {
                 }
                 TerminalEvent::SelectionChanged => this.publish_selection(&addr, window, cx),
                 TerminalEvent::Ended => this.terminal_ended(&block, window, cx),
-                TerminalEvent::ContextMenu(at) => {
-                    this.open_menu("pane", json!({ "pane": block.trim_end_matches(SWAP), "terminal": addr }), Some(*at), window, cx)
+                TerminalEvent::ContextMenu(at, file) => {
+                    let mut target = json!({ "pane": block.trim_end_matches(SWAP), "terminal": addr });
+                    if let Some(path) = file.as_ref().and_then(|path| path.to_str()) {
+                        target["file"] = json!(path);
+                    }
+                    this.open_menu("pane", target, Some(*at), window, cx)
                 }
                 TerminalEvent::Notice { title, body } => this.error_notice(title, body, window, cx),
             });
@@ -5389,9 +5393,11 @@ fn mod_overlay(dir: &std::path::Path) -> Value {
 }
 
 fn terminal_menu_spec(name: &str, defaults: &Value, tab: &str, target: Value) -> Value {
+    let height = defaults.get("height").and_then(Value::as_f64).unwrap_or(260.0);
+    let height = if name == "menu" && target.get("file").is_some() { height + 93.0 } else { height };
     json!({ "mod": name, "kind": "popup",
         "width": defaults.get("width").and_then(Value::as_f64).unwrap_or(220.0),
-        "height": defaults.get("height").and_then(Value::as_f64).unwrap_or(260.0),
+        "height": height,
         "props": { "tab": tab, "target": target } })
 }
 

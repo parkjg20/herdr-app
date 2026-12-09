@@ -300,7 +300,11 @@ Create `mods/my-menu/main.js` and `mod.json` (e.g.
 `{"place":"none","overlay":{"width":280,"height":100}}`), then set the layout root's
 `"terminal_menu": "my-menu"`. It opens as a pointer popup, default 220×260 px;
 its `mod.json` overlay width/height override those defaults. It gets
-`props()` = `{tab: "pane", target: {pane, terminal}, overlay}`. Always use
+`props()` = `{tab: "pane", target: {pane, terminal, file?}, overlay}`.
+`target.file` is an existing local file resolved from selected terminal text or
+the detected link under the pointer. In the shipped menu it offers VS Code,
+the browser, and a text editor (Notepad on Windows, TextEdit on macOS).
+Always use
 `target.terminal` or `target.pane` in actions, not the focused terminal:
 right-clicking a different terminal must act on the one clicked. A terminal
 shown outside a tab (a layout terminal block, a window) has no pane:

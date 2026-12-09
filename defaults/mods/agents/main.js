@@ -1,7 +1,7 @@
 // Agents in grouped or priority views; parents take their most urgent sub-agent's place.
 
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
 
 function find(node, id) {
@@ -86,6 +86,7 @@ export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu) return;
     this.folded = new Set();
+    this.editing = null;
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
@@ -188,12 +189,58 @@ export default class Agents extends View {
     })));
   }
 
+  finishSummary(save, cx) {
+    if (!this.editing) return;
+    const { key, input } = this.editing;
+    if (save) {
+      const value = input.value().trim();
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+    }
+    this.editing = null;
+    cx.notify();
+  }
+
+  editSummary(t, key, value) {
+    return div().id(`edit-${key}`).flex_none().px(3).cursor_pointer()
+      .text_color(t.dim).hover(s => s.text_color(t.foreground)).tooltip("Edit task summary")
+      .on_click((_e, cx) => {
+        cx.stop_propagation();
+        const input = InputState.new({ value, placeholder: "Task summary" });
+        input.set_selected_range({ start: 0, end: value.length });
+        input.on("submit", (_e, cx) => this.finishSummary(true, cx));
+        this.editing = { key, input };
+        input.focus();
+        cx.notify();
+      }).child(svg("mods/workspace-chrome/square-pen.svg").size(13));
+  }
+
+  summaryInput(t, key) {
+    return h_flex().id(`input-${key}`).flex_1().min_w(0).gap(4).items_center()
+      .on_click((_e, cx) => cx.stop_propagation())
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape") return;
+        cx.stop_propagation();
+        this.finishSummary(false, cx);
+      })
+      .child(div().flex_1().min_w(0).child(Input.new(this.editing.input).h(24).w_full()
+        .px(4).rounded(4).border_1().border_color(t.accent).bg(t.background)))
+      .child(div().id(`save-${key}`).flex_none().cursor_pointer().text_color(t.accent)
+        .tooltip("Save task summary").on_click((_e, cx) => {
+          cx.stop_propagation();
+          this.finishSummary(true, cx);
+        }).child("Save"));
+  }
+
   subRow(t, s, shown, compact) {
     const { t: k, rec } = s;
     const st = kidStatus(s, this.listed);
     const pic = k && icon(k.program, 14, t.foreground);
     const on = k && k.address === shown;
     const title = rec ? rec.title || rec.id : k.name || k.template || k.program?.name || k.address;
+    const key = rec ? `summary/${s.parent}/record/${rec.id}` : `summary/${k.address}`;
+    const summary = localStorage.getItem(key) ?? title;
+    const editing = this.editing?.key === key;
     return h_flex()
       .id(rec ? `rec-${s.parent}-${rec.id}` : `sub-${k.address}`)
       .pl(39)
@@ -211,7 +258,8 @@ export default class Agents extends View {
         .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
-      .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(title))
+      .child(editing ? this.summaryInput(t, key) : div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(summary))
+      .when(!editing, el => el.child(this.editSummary(t, key, summary)))
       .child(this.status(t, { status: st }, compact));
   }
 
@@ -309,7 +357,10 @@ export default class Agents extends View {
 
     const row = (a, i, subs = []) => {
       const pic = icon(a.program, 16, t.foreground);
-      const more = detail.get(a.address);
+      const key = `summary/${a.address}`;
+      const summary = localStorage.getItem(key);
+      const more = summary ?? detail.get(a.address);
+      const editing = this.editing?.key === key;
       // An agent on another machine (`vps/t7`) says which.
       const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
       if (collapsed) {
@@ -375,13 +426,13 @@ export default class Agents extends View {
             this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
             cx.notify();
           })).child(pic)))
-        .child(h_flex().flex_1().min_w(0).gap(5).items_center()
+        .child(editing ? this.summaryInput(t, key) : h_flex().flex_1().min_w(0).gap(5).items_center()
           .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
         .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
-        .when(this.hovered === a.address, el => el.child(pin))
-        .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
+        .when(!editing && this.hovered === a.address, el => el.child(this.editSummary(t, key, more ?? label(a) ?? "")).child(pin))
+        .when(!editing && this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
         .child(this.status(t, a, byPriority && !isPinned));
     };
 

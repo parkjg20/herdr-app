@@ -168,6 +168,9 @@ the highlighted line shows where it will land.
   Ctrl-click (Cmd-click on macOS) a live terminal address in terminal text to
   peek at it. Bare addresses refer to the machine of the terminal showing them;
   use `machine/address` for another machine. Names and non-live addresses aren't links.
+- **Task summaries** in the shipped Agents view can be edited with the pencil
+  on an agent row. Save with Enter or Save, cancel with Esc, or save a blank
+  value to restore the automatic text. Edits are saved locally for each agent.
 - **Agent navigation order** belongs to the mods. A mod displaying agents calls
   `setAgentOrder(list.map(a => a.address))` on render so `agent.next` /
   `agent.prev` follow its list.

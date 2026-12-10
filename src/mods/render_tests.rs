@@ -245,6 +245,13 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
             let reply = match name {
                 "readTextFile" if first == "/fixture/app/settings.json" || first == "/fixture/.ssh/config" => Some(Value::Null),
                 "writeTextFile" if first == "/fixture/app/settings.json" => Some(Value::Null),
+                // The status bar's usage readers find no Claude cache or sign-in.
+                "readTextFile"
+                    if first == "/fixture/.claude/plugins/oh-my-claudecode/.usage-cache-anthropic.json"
+                        || first == "/fixture/.claude/.credentials.json" =>
+                {
+                    Some(Value::Null)
+                }
                 "readTextFile" => first
                     .as_str()
                     .and_then(|p| p.strip_prefix("/fixture/app/layouts/"))
@@ -272,6 +279,10 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
                 }
                 "exec" if first == "wsl.exe" && a.get(1).map(from_host) == Some(json!(["--list", "--quiet"])) => {
                     Some(json!({"code":0,"stdout":"Ubuntu\nDebian\ndocker-desktop\n","stderr":""}))
+                }
+                // ...and no Codex session logs.
+                "exec" if first == "sh" && a.get(1).map(from_host).and_then(|v| v.get(1).cloned()).is_some_and(|s| s.as_str().is_some_and(|s| s.contains("/.codex/sessions"))) => {
+                    Some(json!({"code":0,"stdout":"","stderr":""}))
                 }
                 "exec"
                     if first == "git"

@@ -36,7 +36,7 @@ const Tabs = new Function(...Object.keys(values), source.replace(/^import .*;\n/
 let now = 1_000_000;
 function wheel() {
   const view = new Tabs();
-  view.init();
+  view.init({}, { spawn() {} });
   // The mod is plain JS: its handler's shape is the documented ScrollWheelEvent listener.
   const handler = (view.render() as Element).calls.on_scroll_wheel[0] as Handler;
   return (y: number, touch_phase = "moved", lines?: number, ms = 8) => {

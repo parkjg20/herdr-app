@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
+import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, nextCommand } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -28,12 +28,34 @@ function label(tab, lead) {
 }
 
 export default class Tabs extends View {
-  init() {
+  init(_props, cx) {
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
     if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
+    // keys.json: "tabs.floorplan" (to the right) and "tabs.floorplan-down" (below) open or close it.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = await nextCommand();
+        if (c === "floorplan" || c === "floorplan-down") this.floorplan(c === "floorplan" ? "right" : "down");
+        cx.notify();
+      }
+    });
+  }
+
+  // The floorplan pane of the shown tab: closes it if the tab has one, else
+  // splits it beside the tab's focused terminal (else its agent, else any).
+  // Without a direction (the button) a menu asks right or below.
+  floorplan(direction) {
+    const tab = spaces().find((s) => s.active)?.tabs.find((c) => c.active);
+    const inTab = panes().filter((p) => p.tab === tab?.id);
+    const open = inTab.find((p) => p.mod === "floorplan");
+    if (open) return run("pane.close", { pane: open.pane });
+    const lead = inTab.find((p) => p.terminal && p.focused) ?? inTab.find((p) => p.terminal && p.program?.agent) ?? inTab.find((p) => p.terminal);
+    if (!lead) return;
+    if (!direction) return openOverlay({ mod: "menu", kind: "popup", width: 200, height: 72, props: { tab: "floorplan", target: { pane: lead.pane, terminal: lead.terminal } } });
+    run("pane.split", { direction, pane: lead.pane, mod: "floorplan", props: { terminal: lead.terminal } });
   }
 
   // One tab per wheel notch. A touchpad or smooth-scrolling mouse sends many
@@ -130,6 +152,7 @@ export default class Tabs extends View {
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
     const enabled = shared("workspace.panels") ?? ["files", "changes"];
+    const mapOpen = panes().some((p) => p.tab === selected && p.mod === "floorplan");
     this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
@@ -150,6 +173,12 @@ export default class Tabs extends View {
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
+      .child(h_flex().id("panel-floorplan").h(26).px(8).gap(5).flex_none().items_center().rounded(6).text_size(12)
+        .bg(mapOpen ? t.selected : t.chrome).text_color(mapOpen ? t.foreground : t.muted)
+        .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
+        .tooltip(mapOpen ? "Close the floorplan" : "Open the floorplan beside this tab's agent")
+        .on_click(() => this.floorplan(null))
+        .child(svg("mods/floorplan/floorplan.svg").size(14)).child("Floorplan"))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

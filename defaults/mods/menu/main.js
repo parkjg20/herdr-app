@@ -1,5 +1,5 @@
 // Context menus (Herdr's items). Opened as a popup with
-// props { tab: "pane" | "tab" | "space" | "file" | "global", target }.
+// props { tab: "pane" | "tab" | "space" | "file" | "floorplan" | "global", target }.
 // ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args];
 // a command "worktree" opens the worktree dialog instead.
 
@@ -60,6 +60,12 @@ function items(p, git) {
         ...(inTab ? [["Close pane", "pane.close", { pane: tg.pane }]] : []),
       ];
     }
+    case "floorplan":
+      // `pane` comes first so the hint isn't the split keys (shortcut() reads the first value).
+      return ["right", "down"].map((direction) => [
+        direction === "right" ? "Floorplan to the right" : "Floorplan below", "pane.split",
+        { pane: tg.pane, direction, mod: "floorplan", props: { terminal: tg.terminal } },
+      ]);
     case "tab":
       return [
         ["Rename", "tab.rename", { id: tg.id }],

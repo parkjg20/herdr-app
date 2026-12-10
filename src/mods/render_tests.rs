@@ -232,6 +232,8 @@ fn module(values: BTreeMap<String, Value>, calls: Rc<RefCell<Calls>>) -> HostMod
             let first = a.get(0).map(from_host).unwrap_or(Value::Null);
             let reply = match name {
                 "readTextFile" if first == "/fixture/app/settings.json" || first == "/fixture/.ssh/config" => Some(Value::Null),
+                // The floorplan pane finds no map in the agent's folder or above it.
+                "readTextFile" if first.as_str().is_some_and(|p| p.ends_with("/floorplan/graph.json")) => Some(Value::Null),
                 // The status bar's usage readers find no Claude cache or sign-in.
                 "readTextFile"
                     if first == "/fixture/.claude/plugins/oh-my-claudecode/.usage-cache-anthropic.json"

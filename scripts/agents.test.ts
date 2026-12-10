@@ -105,6 +105,7 @@ function element() {
     return (...args: any[]) => {
       if (method === "id") node.id = args[0];
       if (method === "on_click") (node as any).click = args[0];
+      if (method === "on_mouse_down") (node as any)[`down_${args[0]}`] = args[1];
       if (method === "bg") (node as any).bg = args[0];
       if (method === "child") node.children.push(args[0]?.node ?? args[0]);
       if (method === "children") node.children.push(...args[0].map((child: any) => child?.node ?? child));
@@ -303,6 +304,82 @@ for (const width of [268, 44]) test(`the focused agent's row is marked as select
   };
   walk(agents.render({}).node);
   expect([...fills]).toEqual([["ag-t1", undefined], ["ag-t2", "selected"]]);
+});
+
+function findNode(node: any, id: string): any {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) { const found = findNode(child, id); if (found) return found; }
+  return null;
+}
+const cx = { stop_propagation() {}, notify() {} };
+
+test("right-clicking an agent row opens its menu, and Rename there edits that row's summary", () => {
+  const program = { name: "Claude", key: "claude", agent: true };
+  const a = { address: "t1", pane: "p-t1", tab: "t1", space: "s1", space_name: "Project", program, title: "t1", status: "idle", seq: 0, focused: false, pinned: true };
+  const overlays: any[] = [], store: Record<string, unknown> = { "agents.sort": "grouped" };
+  // Like gpui-kit, input state refuses to be made during render; timers run later.
+  let rendering = false;
+  const timers: ((cx: unknown) => void)[] = [];
+  const render = () => {
+    rendering = true;
+    try { return agents.render({ timer: { after: (_ms: number, f: (cx: unknown) => void) => timers.push(f) } }).node; }
+    finally { rendering = false; }
+  };
+  const { agents } = harness([], {
+    agents: () => [a], terminals: () => [{ ...a, state: "live", labels: {} }],
+    panes: () => [{ ...a, terminal: a.address }], focused: () => ({}),
+    spaces: () => [{ tabs: [{ id: "t1", name: "fix login", named: true }] }],
+    layout: () => ({ id: "sidebar", size: { px: 268 } }), shared: (k: string) => store[k], setShared: (k: string, v: unknown) => { store[k] = v; },
+    openOverlay: (o: unknown) => overlays.push(o), theme: () => ({}), setAgentOrder() {},
+    InputState: { new: (o: any) => {
+      if (rendering) throw new TypeError("InputState.new(...) cannot run during render");
+      return { value: () => o.value, set_selected_range() {}, on() {}, focus() {} };
+    } }, Input: { new: element },
+    div: element, v_flex: element, h_flex: element, svg: element, image: element,
+  });
+  findNode(render(), "ag-t1").down_right(null, cx);
+  expect(overlays).toHaveLength(1);
+  expect(overlays[0].mod).toBe("agents");
+  const menu = overlays[0].props.agentMenu;
+  expect([menu.terminal, menu.pinned]).toEqual(["t1", true]);
+  // The popup's Rename answers through shared state with the token it was given.
+  store["agents.rename"] = menu.token;
+  render();
+  expect(timers).toHaveLength(1);
+  timers[0](cx);
+  expect(findNode(render(), "input-summary/t1")).not.toBeNull();
+});
+
+test("an agent's menu pins, and deletes only after a confirm that kills its terminal", () => {
+  const runs: unknown[][] = [], overlays: any[] = [], closed: unknown[] = [];
+  const menu = (agentMenu: object) => {
+    const Agents = new Function("View", "localStorage", "props", "run", "openOverlay", "closeOverlay", "setShared", "theme", "div", "v_flex", "h_flex", "svg", `${source}; return Agents;`)(
+      class {}, {}, () => ({ agentMenu, overlay: "o1" }), (...args: unknown[]) => runs.push(args), (o: unknown) => overlays.push(o), (id: unknown) => closed.push(id),
+      () => {}, () => ({ ansi1: "red" }), element, element, element, element);
+    const view = new Agents();
+    view.init({}, {});
+    return view.render({}).node;
+  };
+  const tree = menu({ token: "x", terminal: "t1", pinned: false });
+  expect(textOf(findNode(tree, "agent-menu-delete"))).toContain("Delete");
+  findNode(tree, "agent-menu-pin").click();
+  expect(runs).toEqual([["terminal.pin", { terminal: "t1", pinned: true }]]);
+  findNode(tree, "agent-menu-delete").click();
+  expect(runs).toHaveLength(1);
+  expect(overlays[0].mod).toBe("confirm");
+  expect(overlays[0].props.command).toEqual({ name: "terminal.kill", args: { terminal: "t1" } });
+  expect(closed).toEqual(["o1", "o1"]);
+});
+
+test("an in-process sub-agent's menu offers only Rename", () => {
+  const Agents = new Function("View", "localStorage", "props", "theme", "div", "v_flex", "h_flex", "svg", `${source}; return Agents;`)(
+    class {}, {}, () => ({ agentMenu: { token: "x", terminal: null } }), () => ({}), element, element, element, element);
+  const view = new Agents();
+  view.init({}, {});
+  const tree = view.render({}).node;
+  expect(findNode(tree, "agent-menu-rename")).not.toBeNull();
+  expect(findNode(tree, "agent-menu-pin")).toBeNull();
+  expect(findNode(tree, "agent-menu-delete")).toBeNull();
 });
 
 test("a title that opens with a bracket keeps it; each agent's own prefix still goes", () => {

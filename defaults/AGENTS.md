@@ -231,6 +231,17 @@ Personal layouts can also use the shipped `spaces`, `agents`, `tabs`,
 shows Claude and Codex usage percentages with the time remaining until each
 known quota reset.
 
+The tab bar's **Floorplan** button splits a `floorplan` mod pane to the right of
+or below the shown tab's focused terminal (else its agent), and closes it when the
+tab already has one. Keys: bind `tabs.floorplan` (right) or `tabs.floorplan-down`
+(below) in keys.json; both close an open one. The pane reads
+`floorplan/graph.json`, written by the floorplan skill, from that terminal's
+folder or the nearest folder above it (up to 12), and draws its parts as boxes.
+Files changed there now (git: uncommitted and untracked) are marked, and their
+boxes are highlighted; changed files the map doesn't name are listed under it.
+It refreshes every 10 seconds and from its Refresh button. It draws the map's
+data natively: no graph view or zoom, as Herdr shows no web pages.
+
 **Herdr's own layouts and mods are read-only.** They are replaced whole
 on every start. Use settings.json for look (fonts, sizes, theme, colors,
 sounds), where the layout leaves them unset. Herdr (main) has no look of

@@ -84,7 +84,7 @@ function icon(p, size, color) {
 
 export default class Agents extends View {
   init(_props, cx) {
-    if (props()?.sortMenu) return;
+    if (props()?.sortMenu || props()?.agentMenu) return;
     this.folded = new Set();
     this.editing = null;
     // Each agent's last state and when it changed (ms), kept across restarts.
@@ -201,18 +201,48 @@ export default class Agents extends View {
     cx.notify();
   }
 
-  editSummary(t, key, value) {
-    return div().id(`edit-${key}`).flex_none().px(3).cursor_pointer()
-      .text_color(t.dim).hover(s => s.text_color(t.foreground)).tooltip("Edit task summary")
-      .on_click((_e, cx) => {
-        cx.stop_propagation();
-        const input = InputState.new({ value, placeholder: "Task summary" });
-        input.set_selected_range({ start: 0, end: value.length });
-        input.on("submit", (_e, cx) => this.finishSummary(true, cx));
-        this.editing = { key, input };
-        input.focus();
-        cx.notify();
-      }).child(svg("mods/workspace-chrome/square-pen.svg").size(13));
+  startSummary(key, value) {
+    const input = InputState.new({ value, placeholder: "Task summary" });
+    input.set_selected_range({ start: 0, end: value.length });
+    input.on("submit", (_e, cx) => this.finishSummary(true, cx));
+    this.editing = { key, input };
+    input.focus();
+  }
+
+  // A row's right-click menu: this mod again as a popup. Its Rename comes back
+  // through shared state, answered only by the copy holding the same token.
+  // `pinned` undefined: no Pin item; no `terminal`: no Pin or Delete.
+  openMenu(target) {
+    const token = Math.random().toString(36);
+    this.menu = { token, key: target.key, value: target.value };
+    const count = 1 + (target.terminal && target.pinned !== undefined ? 1 : 0) + (target.terminal ? 1 : 0);
+    openOverlay({ mod: "agents", kind: "popup", width: 200, height: count * 31 + 10,
+      props: { agentMenu: { token, terminal: target.terminal ?? null, pinned: target.pinned } } });
+  }
+
+  agentMenu(t) {
+    const { token, terminal, pinned } = props().agentMenu;
+    const items = [
+      { id: "rename", label: "Rename", icon: "square-pen", act: () => setShared("agents.rename", token) },
+      ...(terminal && pinned !== undefined ? [{ id: "pin", label: pinned ? "Unpin" : "Pin to the top", icon: pinned ? "pin-off" : "pin",
+        act: () => run("terminal.pin", { terminal, pinned: !pinned }) }] : []),
+      // Ending an agent can't be undone: ask first, as closing a space does.
+      ...(terminal ? [{ id: "delete", label: "Delete", icon: "x", danger: true, act: () => openOverlay({ mod: "confirm", kind: "dialog", width: 380,
+        props: { title: "Delete agent?", detail: "This ends the agent and closes its terminal. It can't be undone.", command: { name: "terminal.kill", args: { terminal } } } }) }] : []),
+    ];
+    const red = t.ansi1;
+    return v_flex().w_full().p(5).bg(t.popover).text_size(12.8)
+      .children(items.map((it) => h_flex()
+        .id(`agent-menu-${it.id}`)
+        .h(31).px(8).gap(9).rounded(7).items_center()
+        .text_color(it.danger ? red : t.foreground)
+        .hover((el) => el.bg(it.danger ? red + "26" : t.hover))
+        .on_click(() => {
+          closeOverlay(props().overlay);
+          it.act();
+        })
+        .child(svg(`mods/workspace-chrome/${it.icon}.svg`).size(14).flex_none().text_color(it.danger ? red : t.muted))
+        .child(div().flex_1().child(it.label))));
   }
 
   summaryInput(t, key) {
@@ -254,12 +284,15 @@ export default class Agents extends View {
       .when(on, (el) => el.bg(t.raised))
       .when(Boolean(k), el => el.hover((s) => s.bg(t.hover))
         .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address))))
+      .on_mouse_down("right", (_e, cx) => {
+        cx.stop_propagation();
+        this.openMenu({ key, value: summary, terminal: k?.address });
+      })
       .children(s.lines.map(l => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
         .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(editing ? this.summaryInput(t, key) : div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(summary))
-      .when(!editing, el => el.child(this.editSummary(t, key, summary)))
       .child(this.status(t, { status: st }, compact));
   }
 
@@ -277,6 +310,13 @@ export default class Agents extends View {
   render(cx) {
     const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
+    if (props()?.agentMenu) return this.agentMenu(t);
+    if (this.menu && shared("agents.rename") === this.menu.token) {
+      const { key, value } = this.menu;
+      this.menu = null;
+      // Input state can't be created or focused during render: start editing just after it.
+      cx.timer.after(0, (cx) => { this.startSummary(key, value); cx.notify(); });
+    }
     const collapsed = narrow();
     const sort = sortOf();
     let list = agents();
@@ -382,23 +422,6 @@ export default class Agents extends View {
       const when = this.since(a);
       const idle = a.status === "idle" && !a.focused;
       const isPinned = a.pinned;
-      const pin = div()
-        .id(`pin-${a.address}`)
-        .flex_none()
-        .p(2)
-        .rounded(4)
-        .text_color(t.dim)
-        .cursor_pointer()
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .tooltip(isPinned ? "Unpin" : "Pin to the top")
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          run("terminal.pin", { terminal: a.address, pinned: !isPinned });
-          // The row moves away from under the pointer, and no hover-out comes.
-          this.hovered = null;
-          cx.notify();
-        })
-        .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
       // Under a space header the space goes without saying; an automatic tab number says nothing.
       // Without a space header above (priority, pinned) the row names its space.
       const full = byPriority || isPinned;
@@ -414,12 +437,11 @@ export default class Agents extends View {
         .when(a.focused, (el) => el.bg(t.selected))
         .cursor_pointer()
         .hover((s) => s.bg(t.hover))
-        .on_hover((on, cx) => {
-          if (on) this.hovered = a.address;
-          else if (this.hovered === a.address) this.hovered = null;
-          cx.notify();
-        })
         .on_click(() => run("pane.focus", { pane: a.pane }))
+        .on_mouse_down("right", (_e, cx) => {
+          cx.stop_propagation();
+          this.openMenu({ key, value: more ?? label(a) ?? "", terminal: a.address, pinned: isPinned });
+        })
         .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`)
           .when(subs.length > 0, el => el.on_click((_e, cx) => {
             cx.stop_propagation();
@@ -431,8 +453,7 @@ export default class Agents extends View {
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
         .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
-        .when(!editing && this.hovered === a.address, el => el.child(this.editSummary(t, key, more ?? label(a) ?? "")).child(pin))
-        .when(!editing && this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
+        .when(!editing && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
         .child(this.status(t, a, byPriority && !isPinned));
     };
 

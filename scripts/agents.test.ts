@@ -5,6 +5,8 @@ const source = (await readFile(new URL("../defaults/mods/agents/main.js", import
   .replace(/^import .*;\n/gm, "").replace("export default class Agents", "class Agents");
 
 function harness(pins: string[], globals: Record<string, unknown> = {}) {
+  // As in `herdr-app check`: no `claude agents` polling unless a test asks for it.
+  globals = { checking: () => true, ...globals };
   const data = new Map([["pins", JSON.stringify(pins)]]);
   const writes: unknown[] = [];
   const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k) };
@@ -453,4 +455,119 @@ test("a title's leading emoji stays, a status glyph before it goes", () => {
   // An emoji is a name a person chose: alone, or beside the program's name, it is the row's name.
   expect(row("🔴")).toBe("🔴");
   expect(row("🔴 claude")).toBe("🔴 claude");
+});
+
+test("a Claude background session counts as working or blocked, otherwise idle", () => {
+  const kidStatus = new Function("View", `${source}; return kidStatus;`)(class {});
+  const listed = new Map();
+  expect(kidStatus({ bg: { state: "working" } }, listed)).toBe("working");
+  expect(kidStatus({ bg: { state: "blocked" } }, listed)).toBe("blocked");
+  expect(kidStatus({ bg: { state: "done" } }, listed)).toBe("idle");
+  expect(kidStatus({ bg: {} }, listed)).toBe("idle");
+});
+
+// Two Claude agents in C:\work, one in C:\work\api; `claude agents --json` sessions.
+function bgWorld(logs: Record<string, string> = {}) {
+  const program = { name: "Claude", key: "claude", agent: true };
+  const list = [["t1", "C:\\work"], ["t2", "C:\\Work"], ["t3", "C:\\work\\api"]].map(([address, cwd], i) => ({
+    address, pane: `p-${address}`, tab: address, space: "s1", space_name: "Project", app: "claude-code",
+    program, title: address, status: "idle", seq: i, focused: false, pinned: false, cwd, pid: 100 + i,
+  }));
+  const sessions = [
+    ...list.map((a) => ({ kind: "interactive", pid: a.pid, sessionId: `sess-${a.address}`, cwd: a.cwd })),
+    { kind: "background", id: "aaaa1111", sessionId: "aaaa1111-x", cwd: "C:\\work\\api\\worktrees\\one", name: "API job", state: "blocked" },
+    { kind: "background", id: "bbbb2222", sessionId: "bbbb2222-x", cwd: "C:\\work\\worktrees\\two", name: "Two", state: "working" },
+    { kind: "background", id: "cccc3333", sessionId: "cccc3333-x", cwd: "D:\\elsewhere", name: "Nowhere", state: "working" },
+  ];
+  const reads: string[] = [], hcCalls: string[][] = [], overlays: any[] = [], runs: unknown[][] = [];
+  const globals = {
+    agents: () => list, terminals: () => list.map((a) => ({ ...a, state: "live", labels: {}, foreground: { pid: a.pid } })),
+    panes: () => list.map((a) => ({ pane: a.pane, terminal: a.address, cwd: a.cwd, tab: a.tab })),
+    focused: () => ({}), spaces: () => [{ id: "s1", tabs: list.map((a) => ({ id: a.tab, name: a.address, named: true })) }],
+    layout: () => ({ id: "sidebar", size: { px: 268 } }), shared: () => "grouped", theme: () => ({}), setAgentOrder() {},
+    window: () => ({ platform: "windows" }), home: () => "C:/Users/me",
+    // `claude agents --json`, and findstr over a conversation (exit 0: found, 1: not).
+    exec: async (cmd: string, args: string[]) => {
+      if (cmd === "claude") return { code: 0, stdout: JSON.stringify(sessions), stderr: "" };
+      const [, needle, path] = args;
+      reads.push(path);
+      return { code: logs[path]?.includes(needle.replace(/^\/C:/, "")) ? 0 : 1, stdout: "", stderr: "" };
+    },
+    hc: async (args: string[]) => { hcCalls.push(args); return { code: 0, stdout: '{"address":"t9","state":"live"}', stderr: "" }; },
+    openOverlay: (o: unknown) => overlays.push(o), notify() {}, run: (...args: unknown[]) => runs.push(args),
+    div: element, v_flex: element, h_flex: element, svg: element, image: element,
+  };
+  return { globals, reads, hcCalls, overlays, runs };
+}
+const flush = () => new Promise((r) => setTimeout(r, 0));
+function spawner() {
+  const tasks: Promise<unknown>[] = [];
+  return { tasks, cx: { notify() {}, stop_propagation() {}, spawn: (f: (cx: unknown) => Promise<unknown>) => { tasks.push(f({ notify() {} })); } } };
+}
+
+test("background sessions sit under the Claude agent nearest above their folder; ties go by its conversation", async () => {
+  const log = "C:/Users/me/.claude/projects/C--Work/sess-t2.jsonl";
+  const logs: Record<string, string> = { [log]: '{"stdout":"backgrounded · bbbb2222 · Two\\n  claude attach bbbb2222    open in this terminal"}' };
+  const { globals, reads } = bgWorld(logs);
+  const { agents } = harness([], globals);
+  const { tasks, cx } = spawner();
+  const poll = async () => { agents.pollBg(cx); await Promise.all(tasks); };
+  await poll();
+  expect(agents.bgKids.get("t3").map((s: any) => s.id)).toEqual(["aaaa1111"]); // the only one in C:\work\api: no search
+  expect(agents.bgKids.get("t2").map((s: any) => s.id)).toEqual(["bbbb2222"]); // t1 and t2 tie: t2's conversation started it
+  expect(agents.bgKids.has("t1")).toBe(false);
+  expect([...agents.bgKids.values()].flat().some((s: any) => s.id === "cccc3333")).toBe(false); // under no agent's folder
+  expect(reads).toEqual(["C:/Users/me/.claude/projects/C--work/sess-t1.jsonl", log]);
+  // Linked once: the next poll searches nothing.
+  await poll();
+  expect(reads).toHaveLength(2);
+});
+
+test("a tie no conversation settles goes under no agent, not the first one, and is tried again", async () => {
+  const logs: Record<string, string> = {};
+  const { globals, reads } = bgWorld(logs);
+  const { agents } = harness([], globals);
+  const { tasks, cx } = spawner();
+  const poll = async () => { agents.pollBg(cx); await Promise.all(tasks); };
+  await poll();
+  expect([...agents.bgKids.values()].flat().some((s: any) => s.id === "bbbb2222")).toBe(false);
+  expect(reads).toHaveLength(2);
+  logs["C:/Users/me/.claude/projects/C--work/sess-t1.jsonl"] = "  claude attach bbbb2222    open in this terminal";
+  await poll();
+  expect(agents.bgKids.get("t1").map((s: any) => s.id)).toEqual(["bbbb2222"]);
+});
+
+test("clicking a background session attaches to it in an overlay that ends only the attach when closed", async () => {
+  const { globals, hcCalls, overlays, runs } = bgWorld();
+  const { agents } = harness([], globals);
+  const { tasks, cx } = spawner();
+  agents.pollBg(cx);
+  await Promise.all(tasks);
+  const tree = agents.render({}).node;
+  const row = findNode(tree, "bg-aaaa1111");
+  expect(textOf(row)).toContain("API job");
+  expect(textOf(row)).toContain("Needs you"); // blocked
+  row.click(null, cx);
+  await Promise.all(tasks);
+  await flush();
+  expect(hcCalls).toEqual([["run", "--bg", "--json", "--no-parent", "--rm", "--cwd", "C:\\work\\api\\worktrees\\one", "--", "claude", "attach", "aaaa1111"]]);
+  const blocks = overlays[0].layout.children;
+  expect(blocks[0].content).toEqual({ mod: "agents", props: { attachBar: { terminal: "t9", name: "API job" } } });
+  expect(blocks[1].content).toEqual({ terminal: "t9" });
+
+  // The bar: ✕ closes the overlay, and closing it kills the attach terminal while it runs.
+  let live = true;
+  const closed: unknown[] = [];
+  const Agents = new Function("View", "localStorage", "props", "run", "closeOverlay", "terminals", "theme", "div", "h_flex", `${source}; return Agents;`)(
+    class {}, {}, () => ({ attachBar: { terminal: "t9", name: "API job" }, overlay: "o1" }), (...args: unknown[]) => runs.push(args),
+    (id: unknown) => closed.push(id), () => [{ address: "t9", state: live ? "live" : "finished" }], () => ({}), element, element);
+  const bar = new Agents();
+  bar.init({}, {});
+  findNode(bar.render({}).node, "attach-close").click();
+  expect(closed).toEqual(["o1"]);
+  bar.close();
+  expect(runs).toEqual([["terminal.kill", { terminal: "t9" }]]);
+  live = false; // detached by itself (the overlay closes when its terminal ends): nothing to kill
+  bar.close();
+  expect(runs).toHaveLength(1);
 });

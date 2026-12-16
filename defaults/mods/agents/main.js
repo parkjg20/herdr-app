@@ -2,7 +2,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, hc, home, checking, notify } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -54,7 +54,9 @@ const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 // A sub-agent without a pane isn't in agents(): its raw word, error counting as
 // blocked. It's never done: it reports to its parent, and the parent's done is the news.
 // A kept sub-agent (one with a pane) is in agents() too: it keeps its own status, done included.
-const kidStatus = ({ t, rec }, listed) => {
+// A Claude Code background session (`claude --bg`) says working or blocked; anything else is idle.
+const kidStatus = ({ t, rec, bg }, listed) => {
+  if (bg) return bg.state === "working" || bg.state === "blocked" ? bg.state : "idle";
   if (!rec && listed.has(t.address)) return listed.get(t.address);
   const s = rec ? rec.state : t.status;
   if (rec && !Object.hasOwn(RANK, s) && s !== "error") return "idle";
@@ -82,10 +84,27 @@ function icon(p, size, color) {
   return p.tint ? svg(p.icon).size(size).flex_none().text_color(color) : image(p.icon).w(size).h(size).flex_none();
 }
 
+// Whether a file holds the text, searched by the system: readTextFile stops at 1 MiB, and a
+// Claude conversation is often far bigger. Windows has findstr, not grep.
+async function holds(path, text, win) {
+  const r = await (win ? exec("findstr", ["/M", `/C:${text}`, path]) : exec("grep", ["-qF", text, path])).catch(() => null);
+  return r?.code === 0;
+}
+
 export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu || props()?.agentMenu) return;
+    // The bar over an attached background session: it owns the `claude attach` terminal.
+    this.attached = props()?.attachBar?.terminal ?? null;
+    if (this.attached) return;
     this.folded = new Set();
+    // Claude Code's background sessions by the agent that started them, and that link per session id.
+    this.bgKids = new Map();
+    this.bgLinks = new Map();
+    if (!checking()) {
+      cx.timer.every(10000, (cx) => this.pollBg(cx));
+      this.pollBg(cx);
+    }
     this.editing = null;
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
@@ -172,21 +191,126 @@ export default class Agents extends View {
     run("terminal.peek", { terminal: addr });
   }
 
+  // Claude Code's background sessions (`claude --bg`) run in Claude's own daemon, not in a
+  // terminal, so the core never sees them: `claude agents --json` lists them. This computer only.
+  pollBg(cx) {
+    if (this.polling) return;
+    const claudes = agents().filter((a) => a.app === "claude-code" && !a.address.includes("/"));
+    if (!claudes.length) {
+      if (this.bgKids.size) { this.bgKids = new Map(); cx.notify(); }
+      return;
+    }
+    this.polling = true;
+    cx.spawn(async (cx) => {
+      try {
+        // Claude missing or too old for --json: no rows, as before.
+        let sessions = [];
+        try { sessions = JSON.parse((await exec("claude", ["agents", "--json"], { timeout: 15000 })).stdout); } catch {}
+        if (!Array.isArray(sessions)) sessions = [];
+        const kids = new Map();
+        for (const s of sessions) {
+          if (s?.kind !== "background" || !s.id) continue;
+          const parent = await this.bgParent(s, sessions, claudes);
+          if (parent) kids.set(parent, [...(kids.get(parent) ?? []), s]);
+        }
+        this.bgKids = kids;
+      } finally {
+        this.polling = false;
+      }
+      cx.notify();
+    });
+  }
+
+  // The agent that started a background session: the Claude agent working in its folder or
+  // the nearest one above it. When several are, the one whose conversation holds
+  // `claude attach <id>` (`claude --bg` prints it); its session is the one with that agent's pid.
+  // A tie no conversation settles stays out of the list, and is tried again next time.
+  async bgParent(s, sessions, claudes) {
+    const known = this.bgLinks.get(s.id);
+    if (known && claudes.some((a) => a.address === known)) return known;
+    const all = terminals();
+    const folders = new Map(panes().map((p) => [p.pane, p.cwd]));
+    // Windows folders compare without case and with either slash.
+    const win = window()?.platform === "windows";
+    const norm = (p) => {
+      const n = (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+      return win ? n.toLowerCase() : n;
+    };
+    const target = norm(s.cwd);
+    const under = claudes
+      .map((a) => [a, norm(folders.get(a.pane) ?? all.find((t) => t.address === a.address)?.cwd)])
+      .filter(([, c]) => c && (target === c || target.startsWith(`${c}/`)));
+    if (!under.length) return null;
+    const depth = Math.max(...under.map(([, c]) => c.length));
+    const near = under.filter(([, c]) => c.length === depth).map(([a]) => a);
+    let parent = near.length === 1 ? near[0].address : null;
+    for (const a of near.length > 1 ? near : []) {
+      const pid = all.find((t) => t.address === a.address)?.foreground?.pid;
+      const own = sessions.find((x) => pid != null && x?.pid === pid && x.sessionId && x.cwd);
+      if (!own) continue;
+      // Claude keeps a conversation in ~/.claude/projects/<its folder, every other character a dash>/.
+      if (await holds(`${home()}/.claude/projects/${own.cwd.replace(/[^A-Za-z0-9]/g, "-")}/${own.sessionId}.jsonl`, `claude attach ${s.id}`, win)) {
+        parent = a.address;
+        break;
+      }
+    }
+    if (parent) this.bgLinks.set(s.id, parent);
+    return parent;
+  }
+
+  // Attaches to a background session in a terminal of its own, over the tab. Closing the
+  // overlay ends only that `claude attach`: the session goes on in Claude's daemon.
+  attach(s, cx) {
+    cx.spawn(async () => {
+      const r = await hc(["run", "--bg", "--json", "--no-parent", "--rm", "--cwd", s.cwd, "--", "claude", "attach", s.id]).catch((e) => ({ code: 1, stderr: String(e) }));
+      let address = null;
+      try { address = JSON.parse(r.stdout).address; } catch {}
+      if (r.code !== 0 || !address) {
+        notify({ title: "Couldn't attach to the session", body: (r.stderr || r.stdout || "").trim().slice(0, 300), level: "error" });
+        return;
+      }
+      openOverlay({ kind: "dialog", width: 0.8, height: 0.8, layout: { type: "column", children: [
+        { type: "block", size: { px: 34 }, content: { mod: "agents", props: { attachBar: { terminal: address, name: s.name || s.id } } } },
+        { type: "block", content: { terminal: address } },
+      ] } });
+    });
+  }
+
+  attachBar(t) {
+    const { name } = props().attachBar;
+    return h_flex().size_full().px(12).gap(8).items_center().bg(t.surface).border_b(1).border_color(t.border).text_size(12)
+      .child(div().truncate().font_semibold().text_color(t.foreground).child(name))
+      .child(div().flex_1().truncate().text_color(t.dim).child("background session · keeps running when closed"))
+      .child(div().id("attach-close").px(8).py(2).rounded(5).text_color(t.muted).cursor_pointer()
+        .hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click(() => closeOverlay(props().overlay))
+        .child("✕"));
+  }
+
+  // However the overlay goes (✕, a click beside it), the attach ends with it; the session doesn't.
+  close() {
+    if (this.attached && terminals().some((x) => x.address === this.attached && x.state === "live")) {
+      run("terminal.kill", { terminal: this.attached });
+    }
+  }
+
   // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
   tree(all, addr, lead = []) {
     const kids = all.filter((k) => k.parent === addr && k.state === "live");
     const records = Object.entries(all.find((k) => k.address === addr)?.records ?? {});
+    // Leaves after the terminals: background sessions it started, then in-process records.
+    const leaves = [
+      ...(this.bgKids?.get(addr) ?? []).map((s) => ({ bg: s, parent: addr })),
+      ...records.map(([id, rec]) => ({ rec: { id, title: rec.title, state: rec.state }, parent: addr })),
+    ];
     const nodes = kids.flatMap((k, i) => {
-      const last = i === kids.length - 1 && records.length === 0;
+      const last = i === kids.length - 1 && leaves.length === 0;
       return [
         { t: k, lines: [...lead, last ? "└" : "├"] },
         ...this.tree(all, k.address, [...lead, last ? "" : "│"]),
       ];
     });
-    return nodes.concat(records.map(([id, rec], i) => ({
-      rec: { id, title: rec.title, state: rec.state }, parent: addr,
-      lines: [...lead, i === records.length - 1 ? "└" : "├"],
-    })));
+    return nodes.concat(leaves.map((n, i) => ({ ...n, lines: [...lead, i === leaves.length - 1 ? "└" : "├"] })));
   }
 
   finishSummary(save, cx) {
@@ -263,16 +387,16 @@ export default class Agents extends View {
   }
 
   subRow(t, s, shown, compact) {
-    const { t: k, rec } = s;
+    const { t: k, rec, bg } = s;
     const st = kidStatus(s, this.listed);
     const pic = k && icon(k.program, 14, t.foreground);
     const on = k && k.address === shown;
-    const title = rec ? rec.title || rec.id : k.name || k.template || k.program?.name || k.address;
-    const key = rec ? `summary/${s.parent}/record/${rec.id}` : `summary/${k.address}`;
+    const title = bg ? bg.name || bg.id : rec ? rec.title || rec.id : k.name || k.template || k.program?.name || k.address;
+    const key = bg ? `summary/bg/${bg.id}` : rec ? `summary/${s.parent}/record/${rec.id}` : `summary/${k.address}`;
     const summary = localStorage.getItem(key) ?? title;
     const editing = this.editing?.key === key;
     return h_flex()
-      .id(rec ? `rec-${s.parent}-${rec.id}` : `sub-${k.address}`)
+      .id(bg ? `bg-${bg.id}` : rec ? `rec-${s.parent}-${rec.id}` : `sub-${k.address}`)
       .pl(39)
       .pr(8)
       .rounded(8)
@@ -284,6 +408,7 @@ export default class Agents extends View {
       .when(on, (el) => el.bg(t.raised))
       .when(Boolean(k), el => el.hover((s) => s.bg(t.hover))
         .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address))))
+      .when(Boolean(bg), el => el.hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.attach(bg, cx)))
       .on_mouse_down("right", (_e, cx) => {
         cx.stop_propagation();
         this.openMenu({ key, value: summary, terminal: k?.address });
@@ -311,6 +436,7 @@ export default class Agents extends View {
     const t = theme();
     if (props()?.sortMenu) return this.sortMenu(t);
     if (props()?.agentMenu) return this.agentMenu(t);
+    if (props()?.attachBar) return this.attachBar(t);
     if (this.menu && shared("agents.rename") === this.menu.token) {
       const { key, value } = this.menu;
       this.menu = null;

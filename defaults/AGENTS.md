@@ -165,6 +165,12 @@ the highlighted line shows where it will land.
   if no ancestor has a pane there. Keep is hidden if that machine has no space.
   In-process sub-agents (e.g. Claude Code's Agent tool) show as `records` on their
   agent's terminal, and the `agents` mod lists them under it while they run.
+  Claude Code background sessions (`claude --bg`, from `claude agents --json`
+  on this computer, every 10 seconds) show under the Claude agent working in
+  their folder or nearest above it; when several are, under the one whose
+  conversation started them (none found: not listed). Click one to attach (`claude attach <id>`) in a
+  terminal over the tab; closing it ends only the attach, and the session
+  keeps running in the background.
   Ctrl-click (Cmd-click on macOS) a live terminal address in terminal text to
   peek at it. Bare addresses refer to the machine of the terminal showing them;
   use `machine/address` for another machine. Names and non-live addresses aren't links.
@@ -173,7 +179,7 @@ the highlighted line shows where it will land.
   Enter or Save, cancel with Esc, or save a blank value to restore the automatic
   text; edits are saved locally for each agent. Delete asks first, then ends the
   agent's terminal (`terminal.kill`). Sub-agent rows offer Rename and Delete;
-  in-process sub-agents offer only Rename.
+  in-process sub-agents and background sessions offer only Rename.
 - **Agent navigation order** belongs to the mods. A mod displaying agents calls
   `setAgentOrder(list.map(a => a.address))` on render so `agent.next` /
   `agent.prev` follow its list.

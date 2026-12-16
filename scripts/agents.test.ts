@@ -107,6 +107,7 @@ function element() {
       if (method === "on_click") (node as any).click = args[0];
       if (method === "on_mouse_down") (node as any)[`down_${args[0]}`] = args[1];
       if (method === "bg") (node as any).bg = args[0];
+      if (method === "font_semibold") (node as any).bold = true;
       if (method === "child") node.children.push(args[0]?.node ?? args[0]);
       if (method === "children") node.children.push(...args[0].map((child: any) => child?.node ?? child));
       if (method === "when" && args[0]) args[1](el);
@@ -208,6 +209,40 @@ for (const sort of ["priority", "grouped"]) for (const named of [false, true]) t
   expect(shared.get("ag-t2")).not.toContain("Solo task");
   list = list.filter(a => a.address !== "t1");
   expect(rows().get("ag-t0")).toContain(named ? "Named tab" : "Alpha task");
+});
+
+test("priority: spaces come first in sidebar order, each with its own Pinned and urgency sections, rows show only the tab in bold", () => {
+  const program = { name: "Claude", key: "claude", agent: true };
+  const agent = (address: string, space: string, status: string, pinned = false) => ({
+    address, pane: `p-${address}`, tab: `tab-${address}`, space, space_name: space === "s1" ? "Alpha" : "Beta",
+    program, title: address, status, seq: 0, pinned,
+  });
+  const list = [agent("t1", "s1", "working"), agent("t2", "s1", "idle", true), agent("t3", "s2", "idle")];
+  const orders: string[][] = [];
+  const { agents } = harness([], {
+    agents: () => list, terminals: () => list.map(a => ({ ...a, state: "live", labels: {} })),
+    panes: () => list.map(a => ({ ...a, terminal: a.address })), focused: () => null,
+    spaces: () => [{ id: "s2", tabs: [{ id: "tab-t3", name: "Gamma tab", named: true }] },
+      { id: "s1", tabs: [{ id: "tab-t1", name: "Alpha tab", named: true }, { id: "tab-t2", name: "Pinned tab", named: true }] }],
+    layout: () => ({ id: "sidebar", size: { px: 268 } }), shared: () => "priority",
+    theme: () => ({}), setAgentOrder: (order: string[]) => orders.push(order),
+    div: element, v_flex: element, h_flex: element, svg: element, image: element,
+  });
+  const ids: string[] = [], rows = new Map<string, any>();
+  const walk = (node: any) => {
+    if (/^(sp-|ag-t)/.test(node?.id ?? "")) { ids.push(node.id); rows.set(node.id, node); }
+    (node?.children ?? []).forEach(walk);
+  };
+  walk(agents.render({}).node);
+  expect(ids).toEqual(["sp-s2", "sp-s2-sec-1", "ag-t3", "sp-s1", "sp-s1-pinned", "ag-t2", "sp-s1-sec-2", "ag-t1"]);
+  expect(textOf(rows.get("sp-s1"))).toContain("Alpha");
+  expect(textOf(rows.get("sp-s1-pinned"))).toContain("Pinned");
+  expect(textOf(rows.get("sp-s1-sec-2"))).toContain("Working");
+  expect(textOf(rows.get("ag-t1"))).toContain("Alpha tab");
+  expect(textOf(rows.get("ag-t2"))).not.toContain("Alpha");
+  const name = (id: string) => { let found: any = null; const find = (n: any) => { if (!found && n?.children?.includes("Pinned tab")) found = n; (n?.children ?? []).forEach(find); }; find(rows.get(id)); return found; };
+  expect(name("ag-t2").bold).toBe(true);
+  expect(orders.at(-1)).toEqual(["t3", "t2", "t1"]);
 });
 
 // A kept sub-agent: started by t1 (`hc run`), then given a pane (`terminal.keep`).

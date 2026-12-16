@@ -341,6 +341,12 @@ export default class Agents extends View {
     const pinned = list.filter((a) => a.pinned);
     const rest = list.filter((a) => !a.pinned);
     list = [...pinned, ...rest];
+    // Priority: spaces in sidebar order on top, then Pinned and the urgency sections inside each.
+    if (byPriority) {
+      const order = new Map(spaces().map((s, i) => [s.id, i]));
+      const at = (a) => order.get(a.space) ?? order.size;
+      list = [...list].sort((x, y) => at(x) - at(y) || String(x.space).localeCompare(String(y.space)));
+    }
     setAgentOrder(list.map((a) => a.address));
 
     const withKids = (a, i) => {
@@ -423,8 +429,8 @@ export default class Agents extends View {
       const idle = a.status === "idle" && !a.focused;
       const isPinned = a.pinned;
       // Under a space header the space goes without saying; an automatic tab number says nothing.
-      // Without a space header above (priority, pinned) the row names its space.
-      const full = byPriority || isPinned;
+      // Without a space header above (grouped view's Pinned) the row names its space.
+      const full = !byPriority && isPinned;
       const name = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       return h_flex()
         .id(`ag-${a.address}`)
@@ -449,7 +455,7 @@ export default class Agents extends View {
             cx.notify();
           })).child(pic)))
         .child(editing ? this.summaryInput(t, key) : h_flex().flex_1().min_w(0).gap(5).items_center()
-          .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
+          .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).when(!full, (el) => el.font_semibold()).child(name))
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
         .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
@@ -457,14 +463,19 @@ export default class Agents extends View {
         .child(this.status(t, a, byPriority && !isPinned));
     };
 
-    // Groups in list order: spaces (grouped) or priority sections. Agents of a
-    // space are next to each other in agents(), so neighbours make a group.
-    const groups = pinned.length ? [{ id: "pinned", label: "Pinned", status: null, members: pinned }] : [];
-    for (const a of rest) {
-      const r = rankOf(a) || RANK.idle;
-      const id = byPriority ? `sec-${r}` : `sp-${a.space}`;
+    // Groups in list order: spaces. Agents of a space are next to each other in
+    // the list, so neighbours make a group. Grouped: Pinned first, across spaces.
+    // Priority: each space holds its own Pinned and urgency sections.
+    const groups = !byPriority && pinned.length ? [{ id: "pinned", label: "Pinned", status: null, members: pinned }] : [];
+    for (const a of byPriority ? list : rest) {
+      const id = `sp-${a.space}`;
       if (groups.at(-1)?.id === id) groups.at(-1).members.push(a);
-      else groups.push({ id, label: byPriority ? SECTION[r] : a.space_name || "", status: byPriority ? SECTION_STATUS[r] : null, members: [a] });
+      else groups.push({ id, label: a.space_name || "", status: null, members: [a], sections: byPriority ? [] : null });
+      if (!byPriority) continue;
+      const sections = groups.at(-1).sections, r = rankOf(a) || RANK.idle;
+      const sec = a.pinned ? `${id}-pinned` : `${id}-sec-${r}`;
+      if (sections.at(-1)?.id === sec) sections.at(-1).members.push(a);
+      else sections.push({ id: sec, label: a.pinned ? "Pinned" : SECTION[r], status: a.pinned ? null : SECTION_STATUS[r], members: [a] });
     }
 
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.
@@ -487,16 +498,19 @@ export default class Agents extends View {
           open ? this.folded.add(g.id) : this.folded.delete(g.id);
           cx.notify();
         })
-        .child(div().truncate().text_color(t[g.status] ?? t.dim).child(g.label))
-        .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
+        .when(Boolean(g.sections), (el) => el.text_size(12).font_semibold())
+        .child(div().truncate().text_color(g.sections ? t.muted : t[g.status] ?? t.dim).child(g.label))
+        .when((byPriority && !g.sections) || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
         .child(div().flex_1())
         .when(!open, (el) => el
-          .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
+          .when((!byPriority || Boolean(g.sections)) && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
           .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
     };
     const rows = collapsed
       ? list.flatMap(withKids)
-      : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
+      : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? []
+        : g.sections ? g.sections.flatMap((s) => [header(s), ...(this.folded.has(s.id) ? [] : s.members.flatMap(withKids))])
+        : g.members.flatMap(withKids))]);
 
     return v_flex()
       .size_full()

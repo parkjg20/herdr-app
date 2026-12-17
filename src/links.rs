@@ -59,6 +59,162 @@ pub fn word(text: &str, at: usize) -> Option<Range<usize>> {
     (start <= at && at < end).then_some(start..end)
 }
 
+/// An address found in selected text: what the menu shows and copies, and what it opens.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub text: String,
+    pub target: Target,
+}
+
+/// Endings a bare `name.tld` needs to count as a web address. File extensions
+/// that are also country domains (`.md`, `.rs`, `.sh`, `.so`, `.in`) are left out.
+const TLDS: &[&str] = &[
+    "com", "net", "org", "edu", "gov", "io", "dev", "ai", "co", "kr", "me", "xyz", "info", "biz",
+    "tv", "gg", "site", "cloud", "tech", "page", "jp", "cn", "uk", "de", "fr", "us", "eu", "ca", "au",
+];
+/// A bare web address: `naver.com`, `www.x.y/path`, `localhost:3000`. ASCII only, so text
+/// stuck to it (`naver.com에서`) is left off.
+static DOMAIN: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)localhost:[0-9]+(?:[/?#][\x21-\x7e]*)?|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::[0-9]+)?(?:[/?#][\x21-\x7e]*)?")
+        .expect("domain pattern")
+});
+static DRIVE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"[A-Za-z]:[\\/]").expect("drive pattern"));
+/// A relative file with an extension the link pattern skips: a lone name (`README.md`) or
+/// one under folders written with backslashes (`src\main.rs`). It counts only when it exists.
+static RELATIVE_FILE: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"(?:[\w\-.]+[\\/])*[\w\-.]+\.[A-Za-z0-9]+").expect("relative file pattern"));
+/// A huge selection (select all) is only scanned this far, and the menu lists this
+/// many: it grows with them and can't scroll, so more would leave the window.
+const SCAN_LIMIT: usize = 8 * 1024;
+const MAX_FOUND: usize = 5;
+
+/// Every address in selected text, in order: URLs (bare `naver.com` too) and paths
+/// that exist here. Text stuck to an address (`naver.com에서`, a comma) is left off;
+/// a lone file name is not an address. Another machine's terminal (`local: false`)
+/// gets URLs only, as its paths can't be checked here.
+pub fn addresses(text: &str, cwd: Option<&Path>, local: bool) -> Vec<Found> {
+    let mut limit = text.len().min(SCAN_LIMIT);
+    while !text.is_char_boundary(limit) {
+        limit -= 1;
+    }
+    let text = &text[..limit];
+    let mut hits: Vec<(Range<usize>, Found)> = Vec::new();
+    // `./src/x`, `src/x` and `C:\work\src\x` are one path, shown one way.
+    let path_hit = |start: usize, (path, len): (PathBuf, usize)| {
+        let path: PathBuf = path.components().collect();
+        (start..start + len, Found { text: path.display().to_string(), target: Target::File(path) })
+    };
+    for m in PATTERN.find_iter(text).flatten() {
+        let link = m.as_str();
+        if !has_scheme(link) {
+            if let Some(path) = existing_path(link, cwd).filter(|_| local) {
+                hits.push(path_hit(m.start(), path));
+            }
+            continue;
+        }
+        let url = trim_url(&link[..link.find(|c: char| !c.is_ascii()).unwrap_or(link.len())]);
+        let lower = url.to_ascii_lowercase();
+        if lower.starts_with("file:") {
+            if let (true, Some(Target::File(path))) = (local, resolve(url, cwd).native) {
+                hits.push(path_hit(m.start(), (path, url.len())));
+            }
+        } else if (lower.starts_with("http://") || lower.starts_with("https://")) && url.len() > lower.find("//").unwrap_or(0) + 2 {
+            hits.push((m.start()..m.start() + url.len(), Found { text: url.to_owned(), target: Target::Url(url.to_owned()) }));
+        }
+    }
+    if local {
+        for m in DRIVE.find_iter(text) {
+            if text[..m.start()].chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric()) {
+                continue;
+            }
+            // Up to the end of the line, a character no Windows path has, or the next drive path.
+            let rest = &text[m.start()..];
+            let mut end = rest.find(['\n', '\r', '"', '\'', '<', '>', '|', '*', '?']).unwrap_or(rest.len());
+            if let Some(next) = DRIVE.find(&rest[m.len()..end]) {
+                end = m.len() + next.start();
+            }
+            let line = &rest[..end];
+            // Paths may hold spaces: try the longest piece first, then shorter ones ending at a space.
+            let ends = std::iter::once(line.len()).chain(line.char_indices().rev().filter(|(_, c)| c.is_whitespace()).map(|(i, _)| i));
+            if let Some(path) = ends.map(|e| line[..e].trim_end()).find_map(|c| existing_path(c, cwd)) {
+                hits.push(path_hit(m.start(), path));
+            }
+        }
+        // Relative to the terminal's folder, so only with one.
+        for m in RELATIVE_FILE.find_iter(text).filter(|_| cwd.is_some()) {
+            if text[..m.start()].chars().next_back().is_some_and(|c| c.is_alphanumeric() || "._-@/\\:~$".contains(c)) {
+                continue;
+            }
+            if let Some(path) = existing_path(m.as_str(), cwd).filter(|(path, _)| path.is_file()) {
+                hits.push(path_hit(m.start(), path));
+            }
+        }
+    }
+    for m in DOMAIN.find_iter(text) {
+        if text[..m.start()].chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric() || "._-@/\\:".contains(c)) {
+            continue;
+        }
+        let raw = trim_url(m.as_str());
+        let host = raw.split(['/', '?', '#', ':']).next().unwrap_or(raw).to_ascii_lowercase();
+        let scheme = if host == "localhost" {
+            "http"
+        } else if host.starts_with("www.") || host.rsplit('.').next().is_some_and(|tld| TLDS.contains(&tld)) {
+            "https"
+        } else {
+            continue;
+        };
+        hits.push((m.start()..m.start() + raw.len(), Found { text: raw.to_owned(), target: Target::Url(format!("{scheme}://{raw}")) }));
+    }
+    // The earliest, then longest, of overlapping matches wins (`C:/x` over `/x`).
+    hits.sort_by_key(|(range, _)| (range.start, std::cmp::Reverse(range.end)));
+    let mut found: Vec<Found> = Vec::new();
+    let mut taken = 0;
+    for (range, hit) in hits {
+        if range.start < taken {
+            continue;
+        }
+        taken = range.end;
+        if !found.iter().any(|f| f.text == hit.text) {
+            found.push(hit);
+        }
+    }
+    found.truncate(MAX_FOUND);
+    found
+}
+
+/// The longest start of `candidate` that names an existing path, and its length. Only
+/// the last component is shortened, at a character that can't continue a name, so
+/// `src/main.rs에서` finds `src/main.rs` but a missing file never turns into its folder.
+fn existing_path(candidate: &str, cwd: Option<&Path>) -> Option<(PathBuf, usize)> {
+    let last = candidate.rfind(['/', '\\']).map_or(0, |i| i + 1);
+    let mut cuts: Vec<usize> = candidate.char_indices()
+        .filter(|&(i, c)| i > last && !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .map(|(i, _)| i)
+        .collect();
+    cuts.push(candidate.len());
+    // Windows ignores trailing spaces in a name, so they are never part of one here.
+    cuts.into_iter().rev().find_map(|end| {
+        let piece = candidate[..end].trim_end();
+        local_file(piece, cwd).map(|(path, spelling)| (path, spelling.len()))
+    })
+}
+
+/// Closing punctuation ends a sentence, not a URL, unless it closes a bracket inside it.
+fn trim_url(mut url: &str) -> &str {
+    loop {
+        let before = url.len();
+        url = url.trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '"']);
+        for (open, close) in [('(', ')'), ('[', ']'), ('{', '}'), ('<', '>')] {
+            if url.ends_with(close) && url.matches(open).count() < url.matches(close).count() {
+                url = &url[..url.len() - 1];
+            }
+        }
+        if url.len() == before {
+            return url;
+        }
+    }
+}
+
 /// Bare addresses refer to the hovered terminal's machine, never its names.
 pub fn terminal_address<'a>(word: &str, source: &str, live: impl IntoIterator<Item = &'a str>) -> Option<String> {
     let address = if word.contains('/') {
@@ -874,5 +1030,75 @@ mod tests {
             assert_eq!(native_target(&url, None), Some(Target::Url(url.clone())), "{url}");
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn found(text: &str, cwd: Option<&Path>, local: bool) -> Vec<(String, Target)> {
+        addresses(text, cwd, local).into_iter().map(|f| (f.text, f.target)).collect()
+    }
+
+    fn url(text: &str, opens: &str) -> (String, Target) {
+        (text.to_owned(), Target::Url(opens.to_owned()))
+    }
+
+    #[test]
+    fn selected_text_finds_every_web_address_without_the_words_around_it() {
+        assert_eq!(found("naver.com에서 검색", None, true), [url("naver.com", "https://naver.com")]);
+        assert_eq!(
+            found("문서는 (https://docs.rs/regex)를, 로컬은 localhost:3000/a?b=1. 그리고 www.example.test", None, true),
+            [
+                url("https://docs.rs/regex", "https://docs.rs/regex"),
+                url("localhost:3000/a?b=1", "http://localhost:3000/a?b=1"),
+                url("www.example.test", "https://www.example.test"),
+            ]
+        );
+        assert_eq!(found("https://naver.com에서, naver.com/news?q=1에서", None, true), [
+            url("https://naver.com", "https://naver.com"),
+            url("naver.com/news?q=1", "https://naver.com/news?q=1"),
+        ]);
+        // Once each, and remote terminals still get URLs.
+        assert_eq!(found("jenti.ai 그리고 jenti.ai", None, false), [url("jenti.ai", "https://jenti.ai")]);
+    }
+
+    #[test]
+    fn file_names_emails_and_versions_are_not_web_addresses() {
+        for text in ["config.json", "README.md 를 보세요", "setup.py", "next.config.ts", "me@naver.com", "v1.2.3", "e.g.", "mailto:a@b.co"] {
+            assert_eq!(found(text, None, true), [], "{text}");
+        }
+    }
+
+    #[test]
+    fn selected_text_finds_existing_paths_and_drops_what_is_stuck_to_them() {
+        let tmp = if cfg!(windows) { std::env::temp_dir() } else { crate::test_tmp() };
+        let cwd = tmp.join(format!("herdr-addresses-{}", std::process::id()));
+        for name in ["src/main.rs", "my docs/note 1.txt", "문서/보고서.txt", "README.md"] {
+            let path = cwd.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let file = |name: &str| {
+            let path: PathBuf = cwd.join(name).components().collect();
+            (path.display().to_string(), Target::File(path))
+        };
+        let at = |name: &str| file(name).0;
+
+        // Shown once, as the full path, without `:12`, `./` or what follows it.
+        assert_eq!(found("src/main.rs:12에서 에러, ./src/main.rs.", Some(&cwd), true), [file("src/main.rs")]);
+        assert_eq!(found(&format!("\"{}\"를", at("문서/보고서.txt")), None, true), [file("문서/보고서.txt")]);
+        assert_eq!(found(&format!("{}{} 폴더", at("문서"), std::path::MAIN_SEPARATOR), None, true), [file("문서")]);
+        // A relative file with an extension, alone or under folders, from the terminal's folder.
+        assert_eq!(found("README.md를 보고 main.rs도 봐", Some(&cwd), true), [file("README.md")]);
+        assert_eq!(found("main.rs:3에서", Some(&cwd.join("src")), true), [file("src/main.rs")]);
+        assert_eq!(found("README.md", None, true), []);
+        // Windows paths keep their spaces, and relative ones may use backslashes.
+        if cfg!(windows) {
+            assert_eq!(found(&format!("열어볼 파일: {}에서 확인", at("my docs/note 1.txt")), None, true), [file("my docs/note 1.txt")]);
+            assert_eq!(found(r"수정: src\main.rs에서", Some(&cwd), true), [file("src/main.rs")]);
+        }
+        // A missing file is not shortened to its folder or found by name, and another
+        // machine's paths can't be checked here.
+        assert_eq!(found(&at("src/gone.rs"), None, true), []);
+        assert_eq!(found("gone.rs config.json", Some(&cwd), true), []);
+        assert_eq!(found("src/main.rs", Some(&cwd), false), []);
+        std::fs::remove_dir_all(cwd).unwrap();
     }
 }

@@ -1597,10 +1597,15 @@ impl AppWindow {
                 }
                 TerminalEvent::SelectionChanged => this.publish_selection(&addr, window, cx),
                 TerminalEvent::Ended => this.terminal_ended(&block, window, cx),
-                TerminalEvent::ContextMenu(at, file) => {
+                TerminalEvent::ContextMenu(at, found) => {
                     let mut target = json!({ "pane": block.trim_end_matches(SWAP), "terminal": addr });
-                    if let Some(path) = file.as_ref().and_then(|path| path.to_str()) {
-                        target["file"] = json!(path);
+                    let links = context_links(found);
+                    // `file`: the first file, as personal menus read it before `links`.
+                    if let Some(file) = links.iter().find(|l| l["kind"] == "file") {
+                        target["file"] = file["path"].clone();
+                    }
+                    if !links.is_empty() {
+                        target["links"] = json!(links);
                     }
                     this.open_menu("pane", target, Some(*at), window, cx)
                 }
@@ -5392,12 +5397,31 @@ fn mod_overlay(dir: &std::path::Path) -> Value {
     meta.get("overlay").cloned().filter(Value::is_object).unwrap_or_else(|| json!({}))
 }
 
+/// The addresses a terminal menu offers, as mods read them in `target.links`.
+fn context_links(found: &[crate::links::Found]) -> Vec<Value> {
+    found.iter().map(|f| match &f.target {
+        crate::links::Target::Url(url) => json!({ "kind": "url", "text": f.text, "url": url }),
+        crate::links::Target::File(path) => json!({ "kind": if path.is_dir() { "dir" } else { "file" }, "text": f.text, "path": f.text }),
+    }).collect()
+}
+
 fn terminal_menu_spec(name: &str, defaults: &Value, tab: &str, target: Value) -> Value {
-    let height = defaults.get("height").and_then(Value::as_f64).unwrap_or(260.0);
-    let height = if name == "menu" && target.get("file").is_some() { height + 93.0 } else { height };
-    json!({ "mod": name, "kind": "popup",
-        "width": defaults.get("width").and_then(Value::as_f64).unwrap_or(220.0),
-        "height": height,
+    let mut height = defaults.get("height").and_then(Value::as_f64).unwrap_or(260.0);
+    let mut width = defaults.get("width").and_then(Value::as_f64).unwrap_or(220.0);
+    if name == "menu" && let Some(links) = target.get("links").and_then(Value::as_array) {
+        // The shipped menu's rows per address: a 24px heading, a 9px divider and 31px
+        // items (VS Code, browser, editor and copy for a file; File Explorer only on Windows).
+        let items = |kind: &str| match kind {
+            "file" => 4.0,
+            "dir" if cfg!(windows) => 3.0,
+            _ => 2.0,
+        };
+        // A popup is as tall as its content and this is the most, so it only needs room.
+        height += links.iter().map(|l| 33.0 + 31.0 * items(l["kind"].as_str().unwrap_or(""))).sum::<f64>();
+        // Leaves room for a long address.
+        width = width.max(320.0);
+    }
+    json!({ "mod": name, "kind": "popup", "width": width, "height": height,
         "props": { "tab": tab, "target": target } })
 }
 
@@ -8002,6 +8026,17 @@ export default class Probe extends View { render() { return div().child("probe")
         let partial = super::terminal_menu_spec("personal-menu", &json!({"width": 0.4}), "pane", json!({}));
         assert_eq!(partial["width"], 0.4);
         assert_eq!(partial["height"], 260.0);
+    }
+
+    #[test]
+    fn terminal_menu_grows_for_each_address_it_offers() {
+        use serde_json::json;
+        let links = json!([{ "kind": "url" }, { "kind": "file" }]);
+        let stock = super::terminal_menu_spec("menu", &json!({}), "pane", json!({ "links": links }));
+        assert_eq!(stock["width"], 320.0);
+        assert_eq!(stock["height"], 260.0 + (33.0 + 62.0) + (33.0 + 124.0));
+        let custom = super::terminal_menu_spec("personal-menu", &json!({}), "pane", json!({ "links": links }));
+        assert_eq!((custom["width"].clone(), custom["height"].clone()), (json!(220.0), json!(260.0)));
     }
 
     #[test]

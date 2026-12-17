@@ -21,6 +21,28 @@ async function checkout(folder, on) {
   return common.stdout.trim() === `${top.stdout.trim()}/.git` ? "main" : "linked";
 }
 
+// An address found in the right-clicked terminal's selection: a heading showing it,
+// then what opens or copies it. The fourth field marks the group for its divider.
+function linkItems(link) {
+  const windows = window()?.platform === "windows";
+  const group = (list) => [[link.text, "link.heading", link], ...list].map((it) => [...it, true]);
+  if (link.kind === "url") return group([
+    ["Open in browser", "link.browser", { url: link.url }],
+    ["Copy address", "file.copy", { path: link.text }],
+  ]);
+  if (link.kind === "dir") return group([
+    ["Open in VS Code", "file.vscode", { path: link.path }],
+    ...(windows ? [["Open in File Explorer", "file.explorer", { path: link.path }]] : []),
+    ["Copy path", "file.copy", { path: link.path }],
+  ]);
+  return group([
+    ["Open file in VS Code", "file.vscode", { path: link.path }],
+    ["Open file in Browser", "file.browser", { path: link.path }],
+    ["Open file in " + (windows ? "Notepad" : "Text Editor"), "file.notepad", { path: link.path }],
+    ["Copy path", "file.copy", { path: link.path }],
+  ]);
+}
+
 function items(p, git) {
   p = p ?? {};
   const tg = p.target ?? {};
@@ -36,11 +58,7 @@ function items(p, git) {
       // no pane to split, zoom or close: its pane is the block's id.
       const inTab = panes().some((pane) => pane.pane === tg.pane);
       return [
-        ...(tg.file ? [
-          ["Open file in VS Code", "file.vscode", { path: tg.file }],
-          ["Open file in Browser", "file.browser", { path: tg.file }],
-          ["Open file in " + (window()?.platform === "windows" ? "Notepad" : "Text Editor"), "file.notepad", { path: tg.file }],
-        ] : []),
+        ...(tg.links ?? []).flatMap(linkItems),
         ...(inTab
           ? [
               ["Rename", "pane.rename", { pane: tg.pane }],
@@ -147,6 +165,17 @@ async function openInBrowser(path) {
   }
 }
 
+async function openUrl(url) {
+  try {
+    const platform = window()?.platform;
+    if (platform === "windows") return await startWindowsFile(await defaultBrowser(), url);
+    const result = await exec(platform === "macos" ? "open" : "xdg-open", [url]);
+    if (result.code !== 0) throw new Error(result.stderr.trim() || `Exit code ${result.code}`);
+  } catch (error) {
+    notify({ title: "Could not open the browser", body: String(error), level: "error" });
+  }
+}
+
 async function openLinuxBrowser(path) {
   const browser = await exec("xdg-settings", ["get", "default-web-browser"]);
   const desktop = browser.stdout.trim();
@@ -183,8 +212,18 @@ async function openInNotepad(path) {
 
 function menuIcon(command, args) {
   if (command === "file.refresh") return "mods/files/refresh.svg";
+  if (command === "link.heading") return `mods/workspace-chrome/${{ url: "monitor", dir: "folder" }[args.kind] ?? "file-text"}.svg`;
   const name = command.endsWith(".close") ? "x" : command.endsWith(".rename") ? "square-pen" : command.endsWith(".new") ? "plus" : command === "worktree" ? "git-branch" : command === "app.help" ? "terminal" : command === "app.theme" ? "settings" : command === "pane.split" ? (args?.direction === "down" ? "panel-bottom" : "panel-right") : command === "pane.zoom" ? "square" : "terminal";
   return `mods/workspace-chrome/${name}.svg`;
+}
+
+// The next item from `at` that runs something (an address heading only shows it).
+function step(list, at, by) {
+  for (let i = 1; i <= list.length; i++) {
+    const next = (at + by * i + list.length * i) % list.length;
+    if (list[next][1] !== "link.heading") return next;
+  }
+  return 0;
 }
 
 // The key bound to a command, for the hint on the right.
@@ -197,7 +236,7 @@ function shortcut(name, args) {
 
 export default class Menu extends View {
   init(_props, cx) {
-    this.at = 0;
+    this.at = step(items(props(), null), -1, 1);
     this.git = null;
     this.handle = cx.focus_handle();
     this.handle.focus();
@@ -213,9 +252,10 @@ export default class Menu extends View {
 
   choose(i, cx) {
     const it = items(props(), this.git)[i];
-    if (!it) return;
+    if (!it || it[1] === "link.heading") return;
     const overlay = props()?.overlay;
     // A closed overlay's pending exec never settles, so open first and close after.
+    if (it[1] === "link.browser") return void openUrl(it[2].url).finally(() => closeOverlay(overlay));
     const open = { "file.vscode": openInVSCode, "file.explorer": openInExplorer, "file.browser": openInBrowser, "file.notepad": openInNotepad }[it[1]];
     if (open) return void open(it[2].path).finally(() => closeOverlay(overlay));
     closeOverlay(overlay);
@@ -237,8 +277,8 @@ export default class Menu extends View {
       .bg(t.popover)
       .text_size(12.8)
       .on_key_down((e, cx) => {
-        if (e.key === "down") this.at = (this.at + 1) % list.length;
-        else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
+        if (e.key === "down") this.at = step(list, this.at, 1);
+        else if (e.key === "up") this.at = step(list, this.at, -1);
         else if (e.key === "enter") this.choose(this.at, cx);
         else if (e.key === "escape") closeOverlay(props().overlay);
         else return;
@@ -247,8 +287,17 @@ export default class Menu extends View {
       .children(
         list.map((it, i) =>
           v_flex()
-            .when(i > 0 && (it[1].endsWith(".close") || it[1] === "app.help" || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme")), el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
-            .child(h_flex()
+            .when(i > 0 && (it[1].endsWith(".close") || it[1] === "app.help" || it[1] === "link.heading" || (list[i - 1][3] && !it[3]) || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme")), el => el.child(div().mx(7).my(4).h(1).bg(t.border)))
+            .when(it[1] === "link.heading", (el) => el.child(h_flex()
+              .h(24)
+              .px(8)
+              .gap(9)
+              .items_center()
+              .text_size(11.5)
+              .text_color(t.muted)
+              .child(svg(menuIcon(it[1], it[2])).size(14).flex_none().text_color(t.dim))
+              .child(div().flex_1().min_w(0).truncate().child(it[0]))))
+            .when(it[1] !== "link.heading", (el) => el.child(h_flex()
             .id(`mi-${i}`)
             .h(31)
             .px(8)
@@ -262,7 +311,7 @@ export default class Menu extends View {
             .on_click((_e, cx) => this.choose(i, cx))
             .child(svg(menuIcon(it[1], it[2])).size(14).flex_none().text_color(t.muted))
             .child(div().flex_1().child(it[0]))
-            .child(div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2])))),
+            .child(div().text_size(11).text_color(t.dim).child(shortcut(it[1], it[2]))))),
         ),
       );
   }

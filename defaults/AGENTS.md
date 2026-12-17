@@ -320,10 +320,19 @@ Create `mods/my-menu/main.js` and `mod.json` (e.g.
 `{"place":"none","overlay":{"width":280,"height":100}}`), then set the layout root's
 `"terminal_menu": "my-menu"`. It opens as a pointer popup, default 220×260 px;
 its `mod.json` overlay width/height override those defaults. It gets
-`props()` = `{tab: "pane", target: {pane, terminal, file?}, overlay}`.
-`target.file` is an existing local file resolved from selected terminal text or
-the detected link under the pointer. In the shipped menu it offers VS Code,
-the browser, and a text editor (Notepad on Windows, TextEdit on macOS).
+`props()` = `{tab: "pane", target: {pane, terminal, links?, file?}, overlay}`.
+`target.links` lists every address in the selected terminal text, up to 5, in order:
+`{kind: "url", text, url}` or `{kind: "file" | "dir", text, path}`. URLs include bare
+ones (`naver.com` opens `https://naver.com`, `localhost:3000` opens `http://`), found
+by common endings (`.com`, `.io`, `.kr`, ...) so a lone file name (`config.json`) isn't one;
+paths count only when they exist on this computer, including relative files with an
+extension found from the terminal's folder (`README.md`, `src\main.rs`). Text stuck to an address
+(`naver.com에서`, a comma) is left off, and Windows paths may hold spaces. With no
+selection it is the existing local file under the pointer; another machine's terminal
+gets URLs only. `target.file` is the first file there. The shipped menu shows each
+address above its items: a URL opens in the browser, a file in VS Code, the browser
+or a text editor (Notepad on Windows, TextEdit on macOS), a folder in VS Code (or File
+Explorer on Windows), and each can be copied.
 Always use
 `target.terminal` or `target.pane` in actions, not the focused terminal:
 right-clicking a different terminal must act on the one clicked. A terminal

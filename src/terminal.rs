@@ -109,8 +109,9 @@ pub enum TerminalEvent {
     ScrollChanged,
     /// The program ended.
     Ended,
-    /// Right-click where the program doesn't take the mouse: the pane menu.
-    ContextMenu(Point<Pixels>, Option<PathBuf>),
+    /// Right-click where the program doesn't take the mouse: the pane menu, with the
+    /// addresses it offers to open.
+    ContextMenu(Point<Pixels>, Vec<links::Found>),
     /// Something the person asked for failed: an error toast.
     Notice { title: String, body: String },
 }
@@ -1469,26 +1470,36 @@ impl TerminalView {
         }
     }
 
-    /// The existing local file a right-click points at: the selected text, else the link under the pointer.
-    fn context_file(&self, pos: Point<Pixels>) -> Option<PathBuf> {
-        if self.address.contains('/') {
-            return None;
-        }
+    /// The addresses a right-click offers: every one in the selected text, else the
+    /// existing local file under the pointer. Another machine's terminal offers URLs only.
+    fn context_links(&self, pos: Point<Pixels>) -> Vec<links::Found> {
+        let local = !self.address.contains('/');
+        let cwd = self.cwd.as_deref();
         let selection = self.grid.borrow().vt.selection_text();
         let target = if let Some(selection) = selection.filter(|text| !text.trim().is_empty()) {
+            let found = links::addresses(&selection, cwd, local);
+            if !found.is_empty() || !local {
+                return found;
+            }
+            // A whole selection that names a file still counts, as it did before
+            // addresses were looked for inside it (`main.rs`, `src\main.rs`).
             let text = selection.trim();
             let text = text.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
                 .or_else(|| text.strip_prefix('\'').and_then(|s| s.strip_suffix('\''))).unwrap_or(text);
-            links::resolve(text, self.cwd.as_deref(), false).native
-        } else {
-            match self.link_at_with(pos, |path| Some(links::resolve(path, self.cwd.as_deref(), false)))?.0 {
-                LinkTarget::External(click) => click.native,
-                LinkTarget::Terminal(_) => None,
+            links::resolve(text, cwd, false).native
+        } else if local {
+            match self.link_at_with(pos, |path| Some(links::resolve(path, cwd, false))).map(|(target, _)| target) {
+                Some(LinkTarget::External(click)) => click.native,
+                _ => None,
             }
+        } else {
+            None
         };
         match target {
-            Some(links::Target::File(path)) if path.is_file() => Some(path),
-            _ => None,
+            Some(links::Target::File(path)) if path.is_file() => {
+                vec![links::Found { text: path.display().to_string(), target: links::Target::File(path) }]
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -3443,7 +3454,7 @@ impl Render for TerminalView {
                 if this.right_click_to_program && this.takes_mouse(ev.modifiers) {
                     this.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(ev.button), ev.position, ev.modifiers);
                 } else {
-                    cx.emit(TerminalEvent::ContextMenu(ev.position, this.context_file(ev.position)));
+                    cx.emit(TerminalEvent::ContextMenu(ev.position, this.context_links(ev.position)));
                 }
             }))
             .on_mouse_down(MouseButton::Middle, cx.listener(|this, ev: &MouseDownEvent, _, _cx| {

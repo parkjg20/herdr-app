@@ -116,7 +116,7 @@ pub fn addresses(text: &str, cwd: Option<&Path>, local: bool) -> Vec<Found> {
         let url = trim_url(&link[..link.find(|c: char| !c.is_ascii()).unwrap_or(link.len())]);
         let lower = url.to_ascii_lowercase();
         if lower.starts_with("file:") {
-            if let (true, Some(Target::File(path))) = (local, resolve(url, cwd).native) {
+            if let (true, Some(Target::File(path))) = (local, resolve(url, cwd, false).native) {
                 hits.push(path_hit(m.start(), (path, url.len())));
             }
         } else if (lower.starts_with("http://") || lower.starts_with("https://")) && url.len() > lower.find("//").unwrap_or(0) + 2 {
@@ -196,7 +196,7 @@ fn existing_path(candidate: &str, cwd: Option<&Path>) -> Option<(PathBuf, usize)
     // Windows ignores trailing spaces in a name, so they are never part of one here.
     cuts.into_iter().rev().find_map(|end| {
         let piece = candidate[..end].trim_end();
-        local_file(piece, cwd).map(|(path, spelling)| (path, spelling.len()))
+        local_file(piece, cwd, false).map(|(path, spelling)| (path, spelling.len()))
     })
 }
 

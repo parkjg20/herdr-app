@@ -314,10 +314,10 @@ test("a kept sub-agent's done doesn't pull its working parent above other workin
 test("a kept sub-agent keeps its own done status; a pane-less one stays idle", () => {
   const kidStatus = new Function("View", `${source}; return kidStatus;`)(class {});
   const listed = new Map([["t3", "done"]]);
-  expect(kidStatus({ address: "t3", status: "done" }, listed)).toBe("done");
-  expect(kidStatus({ address: "t4", status: "done" }, listed)).toBe("idle");
-  expect(kidStatus({ address: "t4", status: "error" }, listed)).toBe("blocked");
-  expect(kidStatus({ address: "t4", status: "working" }, listed)).toBe("working");
+  expect(kidStatus({ t: { address: "t3", status: "done" } }, listed)).toBe("done");
+  expect(kidStatus({ t: { address: "t4", status: "done" } }, listed)).toBe("idle");
+  expect(kidStatus({ t: { address: "t4", status: "error" } }, listed)).toBe("blocked");
+  expect(kidStatus({ t: { address: "t4", status: "working" } }, listed)).toBe("working");
 });
 
 for (const width of [268, 44]) test(`the focused agent's row is marked as selected ${width < 160 ? "in the rail" : "in the wide list"}`, () => {

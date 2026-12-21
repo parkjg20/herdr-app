@@ -196,7 +196,7 @@ fn existing_path(candidate: &str, cwd: Option<&Path>) -> Option<(PathBuf, usize)
     // Windows ignores trailing spaces in a name, so they are never part of one here.
     cuts.into_iter().rev().find_map(|end| {
         let piece = candidate[..end].trim_end();
-        local_file(piece, cwd, false).map(|(path, spelling)| (path, spelling.len()))
+        local_file(piece, cwd, crate::wsl::active().is_some(), false).map(|(path, _, spelling)| (path, spelling.len()))
     })
 }
 

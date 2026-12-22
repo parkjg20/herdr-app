@@ -1,6 +1,7 @@
 # Herdr 포크 설치: Windows x64
 
 새 컴퓨터에 이 포크를 설치하는 에이전트를 위한 지침입니다.
+다른 플랫폼은 [macOS](install-macos.md), [Linux](install-linux.md)를 봅니다.
 
 ## 규칙
 

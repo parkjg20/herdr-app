@@ -25,6 +25,7 @@ To upgrade a crate later, import the new pristine tarball and replay only the `f
 | `gpui-pre-macos` | `vendor/gpui-pre-macos` | `0.3.14` | 9 | Updated `0.3.8 -> 0.3.14` (M1 dropped; M2 narrowed to macOS <= 13; M6 moved to A3; M8 added for Rust 1.95.0; M9 keeps `Selection` blur below macOS 26; M10 backports zed `#67486` `CADisplayLink`; M11 draws `CADisplayLink` ticks from the main queue) |
 | `gpui-pre-windows` | `vendor/gpui-pre-windows` | `0.3.14` | 6 | Updated `0.3.8 -> 0.3.14` (Win6 dropped; Win7 reshaped for depth buffer + translucent-only path) |
 | `quickjs-jit-runtime` | `vendor/quickjs-jit-runtime` | `0.12.11` | 2 | Kept untouched for Stage 2a; verified `0.14.1` still lacks both Q1 and Q2 |
+| `quickjs-jit-sys` | `vendor/quickjs-jit-sys` | `0.12.11` | 1 | Vendored from rev `96593cd` for S1 |
 | `zed-xim` | `vendor/zed-xim` | `0.4.0-zed` | 2 | Kept untouched (`gpui-pre-linux 0.3.14` still pins `0.4.0-zed`) |
 | `xim-ctext` | `vendor/xim-ctext` | `0.3.0` | 1 | Kept untouched (`zed-xim 0.4.0-zed` still pins `0.3.0`) |
 | `gpui-base` | `vendor/gpui-kit/crates/base` | `832cfdc0` (v0.11.0+) | 27 | Updated `1ccf011 -> 832cfdc0` (B1, B6, B7 dropped; B5 literal HTML; B13–B28, B30 preserve master input, focus, scroll, selection, slider, scrollbar, tab-stop, backspace, and caret behavior; B31 replaces `instant`; tested on Linux via `just test-base`) |
@@ -237,6 +238,15 @@ Base import commit: `chore(vendor): import gpui-kit base and fps at 832cfdc0`
 | `gpui-pre-macos` | M2 macOS 14+ idle display link | **Narrowed to macOS <= 13** | `0.3.14` switched macOS 14+ to `CAMetalDisplayLink` (`MetalFrames` in `src/display_link.rs:305-357` & `src/window.rs:3626-3655`), which already implements `frame_waker()` and pauses after 1 unused frame (`end_frame`). Kept `CVDisplayLink` idle parking strictly on `FrameSource::DisplayLink` (macOS <= 13). Stage 2c must verify idle wakeups on real macOS 14+. |
 | `gpui-pre-macos` | M6 (`MacTextSystem::font_table`) | **Moved -> `gpui-pre-apple` A3** | `0.3.14` deleted `gpui-pre-macos/src/text_system.rs` and moved `MacTextSystem` to `gpui-pre-apple/src/text_system.rs`. |
 | `gpui-pre-windows` | Win6 (`direct_write.rs` `RenderGlyphParams.foreground` in test) | **Dropped** | `gpui-pre-windows 0.3.14` removed that `RenderGlyphParams` test literal from `src/direct_write.rs`; `cargo check --target x86_64-pc-windows-msvc -p gpui-pre-windows --tests` compiles cleanly without it. |
+
+---
+
+## 11. `quickjs-jit-sys` (`vendor/quickjs-jit-sys`, base `0.12.11`, rev `96593cd`)
+
+| ID | What | Why | How it is tested | Delete when |
+| --- | --- | --- | --- | --- |
+| S1 | Declares `size_t` as `c_ulonglong` in the Windows bindings (`src/bindings/*windows*.rs`). | `c_ulong` is 4 bytes on Windows and QuickJS writes 8, so each out-parameter overwrote its neighbour: mods passed typed arrays to `zlib` and `crypto` as empty data. | `cargo test -p herdr-app --test kitchen_sink` on Windows. | The shipped Windows bindings declare an 8-byte `size_t`. |
+| *(pkg)* | Holds the files its `Cargo.toml` `include` lists, plus `.gitattributes` (`* -text`). | `build.rs` applies `patches/` to the C sources, which a CRLF checkout would break. | `cargo check`. | S1 is deleted. |
 
 ---
 

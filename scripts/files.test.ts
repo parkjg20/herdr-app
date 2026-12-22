@@ -200,6 +200,12 @@ test("Files preserves Unicode names when listing and expanding folders", async (
 test("Files follows directory links one level at a time", async () => {
   const root = await mkdtemp(join(tmpdir(), "herdr-files-links-"));
   try {
+    // Windows lets only administrators and Developer Mode make symlinks; anyone can make junctions.
+    const symlinks = process.platform !== "win32" || await symlink(root, join(root, "probe"), "dir").then(() => rm(join(root, "probe")).then(() => true), (e) => {
+      if (e.code !== "EPERM") throw e;
+      return false;
+    });
+    const linkFolder = (to: string, at: string) => symlink(symlinks ? to : join(root, to), at, symlinks ? "dir" : "junction");
     const target = join(root, "versions");
     await mkdir(target);
     for (let minor = 1; minor <= 9; minor++) {
@@ -208,22 +214,24 @@ test("Files follows directory links one level at a time", async () => {
     await writeFile(join(target, "0.9.0", "STORY.md"), "story preview");
     await mkdir(join(root, ".hidden"));
     await writeFile(join(root, "ordinary.txt"), "ordinary");
-    await symlink("versions", join(root, ".kb"), "dir");
+    await linkFolder("versions", join(root, ".kb"));
     if (process.platform === "win32") await symlink(target, join(root, "junction"), "junction");
-    await symlink(join(root, "ordinary.txt"), join(root, "file-link"), "file");
-    await symlink(join(root, "missing"), join(root, "dangling"), "dir");
+    if (symlinks) await symlink(join(root, "ordinary.txt"), join(root, "file-link"), "file");
+    if (symlinks) await symlink(join(root, "missing"), join(root, "dangling"), "dir");
     // A cycle must be listed without recursively walking it.
-    await symlink(target, join(target, "loop"), "dir");
+    await symlink(target, join(target, "loop"), symlinks ? "dir" : "junction");
 
     const entries = await directory(root, null);
-    expect(entries).toHaveLength(process.platform === "win32" ? 7 : 6);
+    expect(entries).toHaveLength((process.platform === "win32" ? 7 : 6) - (symlinks ? 0 : 2));
     if (process.platform === "win32") expect(entries).toContainEqual({ name: "junction", dir: true });
     expect(entries).toContainEqual({ name: ".kb", dir: true });
     expect(entries).toContainEqual({ name: "versions", dir: true });
     expect(entries).toContainEqual({ name: ".hidden", dir: true });
     expect(entries).toContainEqual({ name: "ordinary.txt", dir: false });
-    expect(entries).toContainEqual({ name: "file-link", dir: false });
-    expect(entries).toContainEqual({ name: "dangling", dir: false });
+    if (symlinks) {
+      expect(entries).toContainEqual({ name: "file-link", dir: false });
+      expect(entries).toContainEqual({ name: "dangling", dir: false });
+    }
     const versions = await directory(join(root, ".kb"), null);
     expect(versions).toHaveLength(10);
     for (let minor = 1; minor <= 9; minor++) {

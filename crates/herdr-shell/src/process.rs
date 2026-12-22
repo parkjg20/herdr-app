@@ -581,6 +581,12 @@ mod tests {
         assert_eq!(result.stderr.trim(), "err");
     }
 
+    /// By its full path: a bounded command runs with no PATH.
+    #[cfg(windows)]
+    fn system32(program: &str) -> String {
+        format!(r"{}\System32\{program}", std::env::var("SystemRoot").expect("SystemRoot"))
+    }
+
     #[cfg(windows)]
     #[test]
     fn windows_timeout_terminates_the_job() {
@@ -590,7 +596,7 @@ mod tests {
             &[
                 "/D".into(),
                 "/C".into(),
-                "ping.exe -n 20 127.0.0.1 >NUL".into(),
+                format!("{} -n 20 127.0.0.1 >NUL", system32("ping.exe")),
             ],
             Limits::for_test(Duration::from_millis(100), 1024),
             Cancellation::new(),
@@ -612,7 +618,7 @@ mod tests {
             &[
                 "/D".into(),
                 "/C".into(),
-                "ping.exe -n 20 127.0.0.1 >NUL".into(),
+                format!("{} -n 20 127.0.0.1 >NUL", system32("ping.exe")),
             ],
             Limits::for_test(Duration::from_secs(2), 1024),
             cancellation,
@@ -635,32 +641,21 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&directory).unwrap();
-        let child_script = directory.join("child.cmd");
-        let parent_script = directory.join("parent.cmd");
         let marker = directory.join("descendant-survived");
-        std::fs::write(
-            &child_script,
-            format!(
-                "@ping.exe -n 3 127.0.0.1 >NUL\r\n@echo survived>\"{}\"\r\n",
-                marker.display()
-            ),
-        )
-        .unwrap();
-        std::fs::write(
-            &parent_script,
-            format!(
-                "@start \"\" /B cmd.exe /D /C call \"{}\"\r\n@ping.exe -n 20 127.0.0.1 >NUL\r\n",
-                child_script.display()
-            ),
-        )
-        .unwrap();
+        // No batch files: cmd.exe cannot run them in the empty environment.
+        let command = format!(
+            "{} /D /C {} -n 3 127.0.0.1 ^>NUL ^& echo survived^>{}",
+            system32("cmd.exe"),
+            system32("ping.exe"),
+            marker.display()
+        );
 
         let error = run_bounded(
             "cmd.exe",
             &[
                 "/D".into(),
                 "/C".into(),
-                parent_script.into_os_string().into_string().unwrap(),
+                command,
             ],
             Limits::for_test(Duration::from_millis(100), 1024),
             Cancellation::new(),

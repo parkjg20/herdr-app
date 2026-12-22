@@ -264,6 +264,9 @@ impl GitDependencyStore {
                     .with_context(|| format!("replacing {}", link.display()))?;
             }
             Ok(_) if is_editor_link_stub(link) => {
+                if editor_link_stub_root(link).is_some_and(|root| root == dependency.root) {
+                    return Ok(false);
+                }
                 std::fs::remove_dir_all(link)
                     .with_context(|| format!("replacing {}", link.display()))?;
             }
@@ -345,6 +348,12 @@ const EDITOR_LINK_MARKER: &str = ".gpui-shell-link";
 
 fn is_editor_link_stub(link: &Path) -> bool {
     link.join(EDITOR_LINK_MARKER).is_file()
+}
+
+/// The checkout a stand-in package re-exports, as its marker names it.
+fn editor_link_stub_root(link: &Path) -> Option<PathBuf> {
+    let marker = std::fs::read_to_string(link.join(EDITOR_LINK_MARKER)).ok()?;
+    marker.strip_suffix('\n').map(PathBuf::from)
 }
 
 /// Writes the package that stands in for a symlink the platform refused.
@@ -473,6 +482,10 @@ const LOCK_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 
 fn git_command() -> Command {
     let mut command = Command::new("git");
+    if cfg!(windows) {
+        // A checkout's path holds two hashes: git's 260-character limit is soon reached.
+        command.args(["-c", "core.longpaths=true"]);
+    }
     command
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GCM_INTERACTIVE", "Never")
@@ -599,7 +612,8 @@ impl Drop for CacheLock {
 mod tests {
     use super::{
         EDITOR_LINK_MARKER, EDITOR_MODULE_DIRECTORY, GitDependencyStore, MaterializedDependency,
-        dependency_cache_root, digest,
+        dependency_cache_root, digest, editor_link_stub_root, is_editor_link_stub,
+        module_specifier,
     };
     use crate::plugin::PluginManifest;
     use std::{
@@ -1121,6 +1135,16 @@ mod tests {
             self.app.join(EDITOR_MODULE_DIRECTORY).join(name)
         }
 
+        /// Where an editor following the link ends up: a symlink, or the
+        /// stand-in package on a Windows that refuses symlinks.
+        fn linked_root(&self, name: &str) -> PathBuf {
+            let link = self.link(name);
+            if cfg!(windows) && is_editor_link_stub(&link) {
+                return editor_link_stub_root(&link).expect("the stand-in names its checkout");
+            }
+            std::fs::read_link(link).expect("a link")
+        }
+
         fn link_all(&self, dependencies: &[(&str, &MaterializedDependency)]) -> Vec<PathBuf> {
             let map = dependencies
                 .iter()
@@ -1147,6 +1171,11 @@ mod tests {
 
         let link = fixture.link("omarchy-ui");
         assert_eq!(written, vec![link.clone()]);
+        if cfg!(windows) && is_editor_link_stub(&link) {
+            let stub = std::fs::read_to_string(link.join("index.js")).expect("the stand-in entry");
+            assert!(stub.contains(&module_specifier(&dependency.entry)), "{stub}");
+            return;
+        }
         assert_eq!(
             std::fs::canonicalize(link.join("index.js")).expect("the link resolves"),
             std::fs::canonicalize(&dependency.entry).expect("the entry exists")
@@ -1172,7 +1201,7 @@ mod tests {
         assert_eq!(fixture.link_all(&[("omarchy-ui", &after)]).len(), 1);
 
         assert_eq!(
-            std::fs::read_link(fixture.link("omarchy-ui")).expect("a link"),
+            fixture.linked_root("omarchy-ui"),
             after.root
         );
     }
@@ -1216,7 +1245,7 @@ mod tests {
         fixture.link_all(&[("@omarchy/ui", &dependency)]);
 
         assert_eq!(
-            std::fs::read_link(fixture.link("@omarchy/ui")).expect("a nested link"),
+            fixture.linked_root("@omarchy/ui"),
             dependency.root
         );
     }

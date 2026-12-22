@@ -79,7 +79,7 @@ first frame or during GPU recovery it reports an error instead of a PNG.
 
 | File | What it decides | Applied |
 |---|---|---|
-| `layouts/<name>.json` | the window and its whole look: blocks, theme, fonts, backgrounds, pane frames; one file per layout (`main`, `terminals`, `win98`, any you add) | live |
+| `layouts/<name>.json` | the window and its whole look: blocks, theme, fonts, backgrounds, pane frames; one file per layout (`main`, `classic`, `terminals`, `win98`, any you add) | live |
 | `keys.json` | what every key does | live |
 | `settings.json` | the person: zoom, sounds, fonts, layout options, worktree directory | live |
 | `mods/<name>/` | panels: small JavaScript programs | live (hot reload) |
@@ -219,7 +219,9 @@ helper that needs you always shows. These choices are saved under
 groups remember their folds. The Idle section remembers whether it is
 open. Other agent groups fold for the current session.
 
-Herdr also ships `terminals` ("Terminals", with tabs in the title bar and
+Herdr also ships `classic` ("Classic", the earlier window: `spaces` and `agents`
+in the sidebar, `tabs` with the Floorplan button, and the `workspace-status` row),
+`terminals` ("Terminals", with tabs in the title bar and
 a space picker) and `win98` ("Herdr 98", a desktop in the `win98` mod).
 Add a layout by writing a new file. The Files panel opens Markdown files rendered, with a Source button
 to switch to the raw text and back. It supports Windows folder paths with spaces,

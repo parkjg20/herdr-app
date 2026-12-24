@@ -52,6 +52,14 @@ function codexWindows() {
   return ps(`Get-ChildItem -LiteralPath '${dir}' -Recurse -File -Filter *.jsonl -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 5 | ForEach-Object { Select-String -LiteralPath $_.FullName -Pattern '"rate_limits":{"' -SimpleMatch | Select-Object -Last 1 } | Select-Object -First 1 | ForEach-Object { $_.Line }`);
 }
 
+// A window's name from its length: Codex sends only the weekly one, as primary, on
+// plans without a 5-hour limit. Older logs may lack the length; go by position there.
+function windowLabel(minutes, fallback) {
+  if (!minutes) return fallback;
+  const hours = Math.round(minutes / 60);
+  return hours === 168 ? "wk" : hours % 24 ? `${hours}h` : `${hours / 24}d`;
+}
+
 // The newest five logs by change time, last rate_limits line of each, first hit.
 export async function codex() {
   const r = platform() === "windows" ? await codexWindows() : await exec("sh", ["-c",
@@ -61,5 +69,6 @@ export async function codex() {
   if (r.code !== 0 || !line) return { error: "no codex sessions" };
   const rl = find(JSON.parse(line), "rate_limits");
   if (!rl?.primary) return { error: "no usage yet" };
-  return { parts: [part("5h", rl.primary.used_percent, rl.primary.resets_at), part("wk", rl.secondary?.used_percent, rl.secondary?.resets_at)] };
+  return { parts: [[rl.primary, "5h"], [rl.secondary, "wk"]].filter(([w]) => w)
+    .map(([w, name]) => part(windowLabel(w.window_minutes, name), w.used_percent, w.resets_at)) };
 }

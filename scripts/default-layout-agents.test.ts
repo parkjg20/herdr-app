@@ -149,3 +149,18 @@ test("Floorplan in the default tab row asks where to open, takes its keys, and c
   tabs.floorplan(null);
   expect(runs.at(-1)).toEqual(["pane.close", { pane: "p2" }]);
 });
+
+test("codex usage names each window by its length", async () => {
+  const resets_at = Math.floor(Date.now() / 1000) + 3600;
+  const labels = async (rate_limits: any) => {
+    const codex = await load("workspace-status/usage.js", "codex", {
+      window: () => ({ platform: "windows" }), home: () => "C:\\Users\\me",
+      exec: async () => ({ code: 0, stdout: JSON.stringify({ payload: { rate_limits } }) }),
+    });
+    return (await codex()).parts.map((p: any) => `${p.label} ${p.used}`);
+  };
+  const w = (used_percent: number, window_minutes?: number) => ({ used_percent, window_minutes, resets_at });
+  expect(await labels({ primary: w(35, 10080), secondary: null })).toEqual(["wk 35"]);
+  expect(await labels({ primary: w(12, 300), secondary: w(40, 10080) })).toEqual(["5h 12", "wk 40"]);
+  expect(await labels({ primary: w(12), secondary: w(40) })).toEqual(["5h 12", "wk 40"]);
+});

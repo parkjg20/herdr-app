@@ -164,7 +164,11 @@ fn initial_pane_size(cx: &mut gpui::TestAppContext) {
 
 #[test]
 fn hidden_tabs_follow_the_window() {
-    in_own_process("hidden_tabs_follow");
+    // The default layout's status row reads the agents' sign-in from the home folder:
+    // an empty one keeps the person's files, and the usage request they lead to, out.
+    let home = std::path::absolute(crate::test_tmp().join("herdr-empty-home")).unwrap();
+    let home = home.to_str().unwrap();
+    in_own_process_with("hidden_tabs_follow", &[("HOME", home), ("USERPROFILE", home)]);
 }
 
 #[gpui::test]

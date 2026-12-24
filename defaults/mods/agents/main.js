@@ -3,6 +3,8 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, exec, hc, home, checking, notify } from "herdr";
+import { readFile } from "fs/promises";
+import { nextFrom, tailOf, transcriptOf } from "./next.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -123,6 +125,8 @@ export default class Agents extends View {
       shareSummaries();
       cx.timer.every(10000, (cx) => this.pollBg(cx));
       this.pollBg(cx);
+      cx.timer.every(60000, (cx) => this.pollNext(cx));
+      this.pollNext(cx);
     }
     this.editing = null;
     // Each agent's last state and when it changed (ms), kept across restarts.
@@ -208,6 +212,43 @@ export default class Agents extends View {
 
   peek(addr) {
     run("terminal.peek", { terminal: addr });
+  }
+
+  // What each waiting Claude said to do next (next.js), by address, for the rows' tags and
+  // the pane headers: `{text, context, tag, session, turn}`. A new turn or another session
+  // (/clear, /resume) in the terminal ends one. This computer only: the files are here.
+  pollNext(cx) {
+    if (this.readingNext) return;
+    this.readingNext = true;
+    cx.spawn(async () => {
+      const old = shared("agents.next") ?? {};
+      const all = terminals();
+      const next = {};
+      for (const a of agents()) {
+        if (a.app !== "claude-code" || a.address.includes("/")) continue;
+        const known = old[a.address];
+        if (a.status === "working" || a.status === "blocked") continue;
+        const terminal = all.find((t) => t.address === a.address);
+        try {
+          const s = JSON.parse(await readFile(`${home()}/.claude/sessions/${terminal.foreground.pid}.json`, "utf8"));
+          if (known?.session === s.sessionId && known.turn === terminal.turn) { next[a.address] = known; continue; }
+          const [command, args] = tailOf(transcriptOf(home(), s.cwd, s.sessionId), window()?.platform === "windows");
+          const found = nextFrom((await exec(command, args)).stdout);
+          if (found) next[a.address] = { ...found, session: s.sessionId, turn: terminal.turn };
+        } catch {} // no such session or conversation (yet)
+      }
+      this.readingNext = false;
+      if (JSON.stringify(next) !== JSON.stringify(old)) setShared("agents.next", next);
+    });
+  }
+
+  // `[확인필요]` before a waiting Claude's name.
+  tag(t, a) {
+    if (a.status === "working" || a.status === "blocked") return null;
+    const next = shared("agents.next")?.[a.address];
+    if (!next || terminals().find((x) => x.address === a.address)?.turn !== next.turn) return null;
+    const color = { 확인필요: t.blocked, 리뷰: t.accent, 완료: t.done }[next.tag] ?? t.dim;
+    return div().flex_none().text_size(11).font_medium().text_color(color).child(`[${next.tag}]`);
   }
 
   // Claude Code's background sessions (`claude --bg`) run in Claude's own daemon, not in a
@@ -576,6 +617,7 @@ export default class Agents extends View {
       // Under a space header the space goes without saying; an automatic tab number says nothing.
       // Without a space header above (grouped view's Pinned) the row names its space.
       const full = !byPriority && isPinned;
+      const tag = this.tag(t, a);
       const name = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       return h_flex()
         .id(`ag-${a.address}`)
@@ -600,6 +642,7 @@ export default class Agents extends View {
             cx.notify();
           })).child(pic)))
         .child(editing ? this.summaryInput(t, key) : h_flex().flex_1().min_w(0).gap(5).items_center()
+          .when(Boolean(tag), el => el.child(tag))
           .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).when(!full, (el) => el.font_semibold()).child(name))
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
         .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))

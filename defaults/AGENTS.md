@@ -207,7 +207,18 @@ Names are kept in shared `"agents.summaries"`, for the `agents` mod too.
 `sheet-tabs` shows tabs, opens the new-tab menu, has the Floorplan button and
 remembers the Files or Changes panel per space. The welcome sets which panels are available in
 shared `"workspace.panels"`. `sheet-pane` draws pane headers with
-their folder's git branch. The Agents heading counts agents (with how many
+their folder's git branch. While Claude Code waits after a recap (it writes one
+some minutes after its last answer, when its terminal lost focus) or a
+compaction, the header shows **Do next** there instead (the Agents list reads it, so a
+layout needs both): the recap's last step, or the
+summary's `Do next: ...` line. A click shows all of it, **이어서 하기** sends it to
+Claude as the next message, and the next turn ends it. The agent's row in the
+Agents list has a tag for it before its name: `[확인필요]` waits for the person's
+answer or action, `[리뷰]` is about a review, `[완료]` has nothing left, `[대기]` is
+any other next step. It's told from the recap's words, without a model. Only agents on this
+computer have it. Claude Code writes the `Do next:` line in a compaction summary only when told to: a
+`PreCompact` hook in `~/.claude/settings.json` whose output asks for one
+(its recap can't be told). The Agents heading counts agents (with how many
 need you when they are grouped by space). Under the sheet, `workspace-status`
 with `bare` in its props (no top line, no machine name) shows the usage.
 

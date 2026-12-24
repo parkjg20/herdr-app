@@ -428,12 +428,17 @@
           ]
         },
         {
-          "id": "work-bottom",
-          "type": "row",
+          "id": "status",
+          "type": "block",
           "size": {
-            "px": 8
+            "px": 32
           },
-          "children": []
+          "content": {
+            "mod": "workspace-status",
+            "props": {
+              "bare": true
+            }
+          }
         }
       ]
     }

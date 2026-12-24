@@ -86,19 +86,18 @@ Test-Path "$env:LOCALAPPDATA\Programs\herdr-app\herdr-app.exe"
 Test-Path "$([Environment]::GetFolderPath('Programs'))\Herdr.lnk"
 ```
 
-## 5. 실행과 화면 선택
+## 5. 실행과 확인
 
 사용자에게 시작 메뉴에서 Herdr를 열어 달라고 한다. 이미 켜져 있었다면 완전히 종료했다가
-다시 열어 달라고 한다. 창이 열리면 새 PowerShell에서 포크 기능이 붙은 `classic` 화면을 고른다.
-선택은 저장되므로 한 번만 하면 된다.
+다시 열어 달라고 한다. 창이 열리면 새 PowerShell에서 상태를 확인한다.
 
 ```powershell
-herdr-app do layout.switch --name classic
 herdr-app status
 ```
 
-확인: 현재 레이아웃이 `classic`이고 파일·모드 오류가 없다. 탭 바에 Floorplan 버튼,
-창 아래에 사용량 상태 줄이 보인다.
+확인: 현재 레이아웃이 `main`이고 파일·모드 오류가 없다. 탭 바에 Floorplan 버튼,
+창 아래에 사용량 상태 줄이 보인다. 사용자가 예전 화면을 원하면
+`herdr-app do layout.switch --name classic`으로 바꾼다. 선택은 저장된다.
 
 ## 6. 보고
 

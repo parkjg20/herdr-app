@@ -199,13 +199,17 @@ Each file is one whole window. `layout.switch` (`ctrl-shift-l`) cycles
 through them, `layout.switch {name}` picks one; `shared("layout")` is the
 shown one's name. The default is `main` ("Herdr"). Its active tab joins
 the terminal surface, with Files and Changes beside the panes when open.
-`sheet-side` groups spaces by machine and shows agents and their helpers.
-`sheet-tabs` shows tabs, opens the new-tab menu and remembers the Files or
-Changes panel per space. The welcome sets which panels are available in
-shared `"workspace.panels"`. `sheet-pane` draws pane headers. There is no
-status row; the agent count sits in the Agents heading (with how many need
-you when agents are grouped by space), and pane headers
-show their folder's git branch.
+`sheet-side` groups spaces by machine and shows agents and their helpers,
+Claude Code's background sessions included (a click attaches to one). By
+priority, each space holds its own Pinned and status sections. Right-click an
+agent or helper to rename it; an agent can also be pinned or deleted there.
+Names are kept in shared `"agents.summaries"`, for the `agents` mod too.
+`sheet-tabs` shows tabs, opens the new-tab menu, has the Floorplan button and
+remembers the Files or Changes panel per space. The welcome sets which panels are available in
+shared `"workspace.panels"`. `sheet-pane` draws pane headers with
+their folder's git branch. The Agents heading counts agents (with how many
+need you when they are grouped by space). Under the sheet, `workspace-status`
+with `bare` in its props (no top line, no machine name) shows the usage.
 
 Under Settings > Look, Pane gaps sets the space between split panes
 (off, 4, 8 or 12), and Sidebar button chooses whether the button folds
@@ -216,8 +220,8 @@ folded; a person's own fold per agent is kept across restarts, and a
 helper that needs you always shows. These choices are saved under
 `settings.json`'s `layouts.main` as `pane_gaps`, `sidebar_button`,
 `space_marks` and `helpers`. The sidebar remembers its size, and machine
-groups remember their folds. The Idle section remembers whether it is
-open. Other agent groups fold for the current session.
+groups remember their folds. Each space's Idle section remembers
+whether it is open. Other agent groups fold for the current session.
 
 Herdr also ships `classic` ("Classic", the earlier window: `spaces` and `agents`
 in the sidebar, `tabs` with the Floorplan button, and the `workspace-status` row),
@@ -241,8 +245,8 @@ known quota reset.
 
 The tab bar's **Floorplan** button splits a `floorplan` mod pane to the right of
 or below the shown tab's focused terminal (else its agent), and closes it when the
-tab already has one. Keys: bind `tabs.floorplan` (right) or `tabs.floorplan-down`
-(below) in keys.json; both close an open one. The pane reads
+tab already has one. Keys: bind `sheet-tabs.floorplan` (right) or `sheet-tabs.floorplan-down`
+(below) in keys.json, or `tabs.…` for a layout with the `tabs` mod; both close an open one. The pane reads
 `floorplan/graph.json`, written by the floorplan skill, from that terminal's
 folder or the nearest folder above it (up to 12), and draws its parts as boxes.
 Files changed there now (git: uncommitted and untracked) are marked, and their

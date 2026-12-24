@@ -1,6 +1,6 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
+import { spaces, panes, checking, run, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings, nextCommand } from "herdr";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
@@ -63,6 +63,27 @@ export default class Tabs extends View {
     this.shown = [];
     this.widths = new Map();
     this.edges = { left: [], right: [] };
+    // keys.json: "sheet-tabs.floorplan" (to the right) and "sheet-tabs.floorplan-down" (below) open or close it.
+    if (!checking()) cx.spawn(async () => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "floorplan" || command === "floorplan-down") this.floorplan(command === "floorplan" ? "right" : "down");
+      }
+    });
+  }
+
+  // The floorplan pane of the shown tab: closes it if the tab has one, else
+  // splits it beside the tab's focused terminal (else its agent, else any).
+  // Without a direction (the button) a menu asks right or below.
+  floorplan(direction) {
+    const tab = spaces().find((s) => s.active)?.tabs.find((c) => c.active);
+    const inTab = panes().filter((p) => p.tab === tab?.id);
+    const open = inTab.find((p) => p.mod === "floorplan");
+    if (open) return run("pane.close", { pane: open.pane });
+    const lead = inTab.find((p) => p.terminal && p.focused) ?? inTab.find((p) => p.terminal && p.program?.agent) ?? inTab.find((p) => p.terminal);
+    if (!lead) return;
+    if (!direction) return openOverlay({ mod: "menu", kind: "popup", width: 200, height: 72, props: { tab: "floorplan", target: { pane: lead.pane, terminal: lead.terminal } } });
+    run("pane.split", { direction, pane: lead.pane, mod: "floorplan", props: { terminal: lead.terminal } });
   }
 
   // The scroll position only settles after layout: look once things have moved.
@@ -255,7 +276,11 @@ export default class Tabs extends View {
     const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes").length * 32;
     const panelLabels = tabRoom >= 110 + panelWidths;
     const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
-    const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
+    const panelRoom = panelLabels ? panelWidths : panelIcons ? iconWidths : 0;
+    // Floorplan takes only what the panels leave.
+    const mapLabel = panelLabels && tabRoom >= 110 + panelRoom + 104;
+    const mapWidth = mapLabel ? 104 : panelIcons && tabRoom >= 110 + panelRoom + 32 ? 32 : 0;
+    const tabWidth = tabRoom - panelRoom - mapWidth;
     const narrowTab = tabWidth < 145;
 
     const stop = (_e, cx) => cx.stop_propagation();
@@ -333,14 +358,17 @@ export default class Tabs extends View {
       .child(globalThis.window.paint_path(rect, Background.linear_gradient(side === "left" ? 270 : 90, `${t.chrome}00`, t.chrome)).absolute().top(0).left(0).size_full());
     const panel = findNode(root, "panel"), body = findNode(root, "panel-body");
     this.syncPanel(space, panel, body, enabled, cx);
-    const panelButton = (id, label, icon) => {
-      const on = panel && !panel.hidden && body?.active === id;
-      return h_flex().id(`panel-${id}`).h(28).px(9).gap(6).flex_none().items_center().rounded(7)
-        .accessibility_label(label).when(!panelLabels, el => el.tooltip(label))
+    const rowButton = (id, label, icon, on, labelled, tooltip, action) =>
+      h_flex().id(`panel-${id}`).h(28).px(9).gap(6).flex_none().items_center().rounded(7)
+        .accessibility_label(label).when(Boolean(tooltip), el => el.tooltip(tooltip))
         .text_size(12.5).when(on, el => el.bg(t.selected)).text_color(on ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-        .on_click((_e, cx) => this.choosePanel(space, on ? null : id, cx)).child(svg(icon).size(14)).when(panelLabels, el => el.child(label));
+        .on_click(action).child(svg(icon).size(14)).when(labelled, el => el.child(label));
+    const panelButton = (id, label, icon) => {
+      const on = panel && !panel.hidden && body?.active === id;
+      return rowButton(id, label, icon, on, panelLabels, panelLabels ? null : label, (_e, cx) => this.choosePanel(space, on ? null : id, cx));
     };
+    const mapOpen = onSheet.some(p => p.mod === "floorplan");
     const windowIcon = name => svg(`mods/tabs/win-${name}.svg`).size(windows && !compact ? 16 : 14);
     const captionSize = compact ? 20 : windows ? 28 : 22;
     return h_flex().id("sheet-tab-row").relative().size_full().min_w(0).pl(left).pr(right)
@@ -371,6 +399,8 @@ export default class Tabs extends View {
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
         .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
+        .when(mapWidth > 0, el => el.child(rowButton("floorplan", "Floorplan", "mods/floorplan/floorplan.svg", mapOpen, mapLabel,
+          mapOpen ? "Close the floorplan" : "Open the floorplan beside this tab's agent", () => this.floorplan(null))))
         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
           .child(button("minimize", windowIcon("min"), "Minimize", () => run("window.minimize"), !windows, captionSize))
           .child(button("maximize", windowIcon(w.maximized ? "restore" : "max"), w.maximized ? "Restore" : "Maximize", () => run("window.maximize"), !windows, captionSize))

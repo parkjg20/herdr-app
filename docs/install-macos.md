@@ -96,19 +96,18 @@ test -x ~/.local/bin/herdr-app
 새 터미널에서도 `herdr-app`과 `herdr-core`를 쓰려면 `~/.local/bin`이 PATH에 있어야 한다.
 없으면 사용자에게 알리고 `~/.zshrc`에 `export PATH="$HOME/.local/bin:$PATH"`를 추가한다.
 
-## 5. 실행과 화면 선택
+## 5. 실행과 확인
 
 사용자에게 Finder의 홈 폴더 > 응용 프로그램(`~/Applications`)이나 Spotlight에서 Herdr를 열어 달라고 한다. 이미 켜져 있었다면 완전히 종료했다가
-다시 열어 달라고 한다. 창이 열리면 포크 기능이 붙은 `classic` 화면을 고른다.
-선택은 저장되므로 한 번만 하면 된다.
+다시 열어 달라고 한다. 창이 열리면 상태를 확인한다.
 
 ```sh
-herdr-app do layout.switch --name classic
 herdr-app status
 ```
 
-확인: 현재 레이아웃이 `classic`이고 파일·모드 오류가 없다. 탭 바에 Floorplan 버튼,
-창 아래에 사용량 상태 줄이 보인다.
+확인: 현재 레이아웃이 `main`이고 파일·모드 오류가 없다. 탭 바에 Floorplan 버튼,
+창 아래에 사용량 상태 줄이 보인다. 사용자가 예전 화면을 원하면
+`herdr-app do layout.switch --name classic`으로 바꾼다. 선택은 저장된다.
 
 ## 6. 보고
 

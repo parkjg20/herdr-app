@@ -91,6 +91,24 @@ async function holds(path, text, win) {
   return r?.code === 0;
 }
 
+// The names people gave rows. Shared, so the default layout's agents list shows them too.
+function summaries() {
+  const names = shared("agents.summaries");
+  return names && typeof names === "object" && !Array.isArray(names) ? names : {};
+}
+
+// They used to be this mod's own: copy them once, and leave the originals for an older Herdr.
+function shareSummaries() {
+  if (localStorage.getItem("summaries.shared")) return;
+  const own = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key.startsWith("summary/")) own[key] = localStorage.getItem(key);
+  }
+  if (Object.keys(own).length) setShared("agents.summaries", { ...own, ...summaries() });
+  localStorage.setItem("summaries.shared", "true");
+}
+
 export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu || props()?.agentMenu) return;
@@ -102,6 +120,7 @@ export default class Agents extends View {
     this.bgKids = new Map();
     this.bgLinks = new Map();
     if (!checking()) {
+      shareSummaries();
       cx.timer.every(10000, (cx) => this.pollBg(cx));
       this.pollBg(cx);
     }
@@ -318,8 +337,8 @@ export default class Agents extends View {
     const { key, input } = this.editing;
     if (save) {
       const value = input.value().trim();
-      if (value) localStorage.setItem(key, value);
-      else localStorage.removeItem(key);
+      const { [key]: _old, ...names } = summaries();
+      setShared("agents.summaries", value ? { ...names, [key]: value } : names);
     }
     this.editing = null;
     cx.notify();
@@ -393,7 +412,7 @@ export default class Agents extends View {
     const on = k && k.address === shown;
     const title = bg ? bg.name || bg.id : rec ? rec.title || rec.id : k.name || k.template || k.program?.name || k.address;
     const key = bg ? `summary/bg/${bg.id}` : rec ? `summary/${s.parent}/record/${rec.id}` : `summary/${k.address}`;
-    const summary = localStorage.getItem(key) ?? title;
+    const summary = summaries()[key] ?? title;
     const editing = this.editing?.key === key;
     return h_flex()
       .id(bg ? `bg-${bg.id}` : rec ? `rec-${s.parent}-${rec.id}` : `sub-${k.address}`)
@@ -530,7 +549,7 @@ export default class Agents extends View {
     const row = (a, i, subs = []) => {
       const pic = icon(a.program, 16, t.foreground);
       const key = `summary/${a.address}`;
-      const summary = localStorage.getItem(key);
+      const summary = summaries()[key];
       const more = summary ?? detail.get(a.address);
       const editing = this.editing?.key === key;
       // An agent on another machine (`vps/t7`) says which.

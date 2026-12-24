@@ -21,6 +21,7 @@ async function harness() {
       setItem: (key: string, value: string) => data.set(key, value),
     },
     run: (...args: unknown[]) => actions.push(args),
+    nextCommand: () => new Promise(() => {}), agents: () => [],
     hc: async (args: string[]) => { labels.push(args); await delay.promise; return { code: 0 }; },
   };
   const cx = {
@@ -31,12 +32,13 @@ async function harness() {
       after(ms: number, fn: (context: unknown) => void) { after.set(ms, [...(after.get(ms) ?? []), fn]); },
     },
   };
-  const AgentList = await load("sheet-side", "agents.js", "AgentList", globals);
+  const BackgroundSessions = await load("sheet-side", "background.js", "BackgroundSessions", globals);
+  const AgentList = await load("sheet-side", "agents.js", "AgentList", { ...globals, BackgroundSessions });
   const Tabs = await load("sheet-tabs", "main.js", "Tabs", globals);
   return {
     data, labels, actions, cx, release: delay.resolve,
     agents: () => new AgentList(cx, true),
-    tabs() { const view = new Tabs(); view.init(); return view; },
+    tabs() { const view = new Tabs(); view.init({}, cx); return view; },
     expire(ms: number) { const callbacks = after.get(ms) ?? []; after.delete(ms); for (const call of callbacks) call(cx); },
     async settled() { await Promise.all(tasks.splice(0)); },
   };

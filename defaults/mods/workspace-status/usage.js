@@ -1,5 +1,5 @@
 // Subscription usage of the local coding agents, read from where each CLI keeps it.
-// Each reader resolves to { parts: [{ label, used, reset }] } (percent used, epoch ms) or { error }.
+// Each reader resolves to { plan, parts: [{ label, used, reset }] } (percent used, epoch ms) or { error }.
 import { exec, readTextFile, home, window } from "herdr";
 
 const ms = (v) => (v == null ? null : typeof v === "number" ? (v < 1e12 ? v * 1000 : v) : Date.parse(v));
@@ -8,8 +8,21 @@ const part = (label, used, reset) => {
   const at = ms(reset);
   return { label, used: typeof used !== "number" ? null : at && at < Date.now() ? 0 : Math.round(used), reset: at };
 };
+// Only the windows the plan reports: some plans have no 5-hour limit.
+const report = (plan, parts) => {
+  const known = parts.filter((p) => p.used != null);
+  return known.length ? { plan, parts: known } : { error: "no usage yet" };
+};
+// "pro" -> "Pro".
+const planName = (id) => typeof id === "string" && id ? id[0].toUpperCase() + id.slice(1).replace(/_/g, " ") : null;
 const platform = () => window()?.platform;
 const ps = (script) => exec("powershell", ["-NoProfile", "-Command", `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ${script}`], { timeout: 90000 });
+
+// The plan as Claude Code itself names it; the sign-in's subscription type calls Ultra "max".
+async function claudePlan() {
+  try { return JSON.parse(await readTextFile(`${home()}/.claude.json`) ?? "null")?.oauthAccount?.planDisplayName || null; }
+  catch { return null; }
+}
 
 // Claude Code: the OAuth usage endpoint with the CLI's own token. Never refreshes
 // the token (that would rotate Claude Code's refresh token); an expired one waits
@@ -19,7 +32,7 @@ export async function claude() {
   try {
     const c = JSON.parse(await readTextFile(`${home()}/.claude/plugins/oh-my-claudecode/.usage-cache-anthropic.json`) ?? "null");
     if (c?.data && !c.error && Date.now() - (c.lastSuccessAt ?? c.timestamp) < 600000)
-      return { parts: [part("5h", c.data.fiveHourPercent, c.data.fiveHourResetsAt), part("wk", c.data.weeklyPercent, c.data.weeklyResetsAt)] };
+      return report(await claudePlan(), [part("5h", c.data.fiveHourPercent, c.data.fiveHourResetsAt), part("wk", c.data.weeklyPercent, c.data.weeklyResetsAt)]);
   } catch {}
   // Windows and Linux keep the token in a file; macOS keeps it in the login keychain.
   let oauth;
@@ -36,7 +49,8 @@ export async function claude() {
   });
   if (!r.ok) return { error: `HTTP ${r.status}` };
   const j = await r.json();
-  return { parts: [part("5h", j.five_hour?.utilization, j.five_hour?.resets_at), part("wk", j.seven_day?.utilization, j.seven_day?.resets_at)] };
+  return report(await claudePlan() ?? planName(oauth.subscriptionType),
+    [part("5h", j.five_hour?.utilization, j.five_hour?.resets_at), part("wk", j.seven_day?.utilization, j.seven_day?.resets_at)]);
 }
 
 // Codex: the last rate_limits event in the newest session logs (only as fresh as the last codex turn).
@@ -69,6 +83,6 @@ export async function codex() {
   if (r.code !== 0 || !line) return { error: "no codex sessions" };
   const rl = find(JSON.parse(line), "rate_limits");
   if (!rl?.primary) return { error: "no usage yet" };
-  return { parts: [[rl.primary, "5h"], [rl.secondary, "wk"]].filter(([w]) => w)
-    .map(([w, name]) => part(windowLabel(w.window_minutes, name), w.used_percent, w.resets_at)) };
+  return report(planName(rl.plan_type), [[rl.primary, "5h"], [rl.secondary, "wk"]].filter(([w]) => w)
+    .map(([w, name]) => part(windowLabel(w.window_minutes, name), w.used_percent, w.resets_at)));
 }

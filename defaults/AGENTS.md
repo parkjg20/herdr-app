@@ -240,8 +240,9 @@ shows through. It uses a 32 pt header without a line beneath it.
 
 Personal layouts can also use the shipped `spaces`, `agents`, `tabs`,
 `pane`, `workspace-chrome`, and `workspace-status` mods. `workspace-status`
-shows Claude and Codex usage percentages with the time remaining until each
-known quota reset.
+shows Claude and Codex usage percentages with the plan's name, such as
+`Claude(Pro)`, and the time remaining until each known quota reset. A limit the
+plan doesn't have is left out.
 
 The tab bar's **Floorplan** button splits a `floorplan` mod pane to the right of
 or below the shown tab's focused terminal (else its agent), and closes it when the

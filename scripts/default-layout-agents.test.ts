@@ -150,17 +150,51 @@ test("Floorplan in the default tab row asks where to open, takes its keys, and c
   expect(runs.at(-1)).toEqual(["pane.close", { pane: "p2" }]);
 });
 
-test("codex usage names each window by its length", async () => {
+test("codex usage names its plan and each window by its length", async () => {
   const resets_at = Math.floor(Date.now() / 1000) + 3600;
   const labels = async (rate_limits: any) => {
     const codex = await load("workspace-status/usage.js", "codex", {
       window: () => ({ platform: "windows" }), home: () => "C:\\Users\\me",
       exec: async () => ({ code: 0, stdout: JSON.stringify({ payload: { rate_limits } }) }),
     });
-    return (await codex()).parts.map((p: any) => `${p.label} ${p.used}`);
+    const { plan, parts } = await codex();
+    return [plan, ...parts.map((p: any) => `${p.label} ${p.used}`)];
   };
   const w = (used_percent: number, window_minutes?: number) => ({ used_percent, window_minutes, resets_at });
-  expect(await labels({ primary: w(35, 10080), secondary: null })).toEqual(["wk 35"]);
-  expect(await labels({ primary: w(12, 300), secondary: w(40, 10080) })).toEqual(["5h 12", "wk 40"]);
-  expect(await labels({ primary: w(12), secondary: w(40) })).toEqual(["5h 12", "wk 40"]);
+  expect(await labels({ plan_type: "pro", primary: w(35, 10080), secondary: null })).toEqual(["Pro", "wk 35"]);
+  expect(await labels({ primary: w(12, 300), secondary: w(40, 10080) })).toEqual([null, "5h 12", "wk 40"]);
+  expect(await labels({ primary: w(12), secondary: w(40) })).toEqual([null, "5h 12", "wk 40"]);
+});
+
+test("claude usage names the plan and leaves out a limit it doesn't have", async () => {
+  const ask = async (account: any, usage: any) => {
+    const files: any = {
+      "/me/.claude/.credentials.json": { claudeAiOauth: { accessToken: "x", subscriptionType: "max" } },
+      "/me/.claude.json": account,
+    };
+    const claude = await load("workspace-status/usage.js", "claude", {
+      window: () => ({ platform: "linux" }), home: () => "/me",
+      readTextFile: async (path: string) => files[path] ? JSON.stringify(files[path]) : null,
+      fetch: async () => ({ ok: true, json: async () => usage }),
+    });
+    return claude();
+  };
+  const ultra = { oauthAccount: { planDisplayName: "Ultra" } };
+  expect(await ask(ultra, { five_hour: null, seven_day: { utilization: 30 } }))
+    .toEqual({ plan: "Ultra", parts: [{ label: "wk", used: 30, reset: null }] });
+  const both = await ask(null, { five_hour: { utilization: 5 }, seven_day: { utilization: 30 } });
+  expect([both.plan, ...both.parts.map((p: any) => p.label)]).toEqual(["Max", "5h", "wk"]);
+  expect(await ask(ultra, {})).toEqual({ error: "no usage yet" });
+});
+
+test("the status row shows the plan beside the agent's name", async () => {
+  const t = { dim: "dim", blocked: "blocked", working: "working", muted: "muted", foreground: "fg" };
+  const Status = await load("workspace-status/main.js", "WorkspaceStatus", { View: class {}, h_flex: element, div: element });
+  const status = new Status();
+  status.usage = {
+    claude: { plan: "Ultra", parts: [{ label: "wk", used: 30, reset: null }] },
+    codex: { plan: null, parts: [{ label: "wk", used: 35, reset: null }] },
+  };
+  expect(textOf(status.meter(t, "claude").node)).toBe("Claude(Ultra) wk 30%");
+  expect(textOf(status.meter(t, "codex").node)).toBe("Codex wk 35%");
 });

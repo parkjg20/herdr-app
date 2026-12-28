@@ -1,2 +1,0 @@
-# build.rs applies patches/ to these sources byte for byte: no CRLF checkouts.
-* -text

@@ -99,7 +99,63 @@ herdr-app status
 창 아래에 사용량 상태 줄이 보인다. 사용자가 예전 화면을 원하면
 `herdr-app do layout.switch --name classic`으로 바꾼다. 선택은 저장된다.
 
-## 6. 보고
+## 6. 에이전트 기본 브라우저 (Obscura)
+
+에이전트가 Chrome 대신 먼저 쓸 헤드리스 브라우저 [Obscura](https://github.com/h4ckf0r0day/obscura)를 설치한다.
+Herdr 실행에는 필요 없으므로, 실패하면 건너뛰고 보고한다.
+
+확인한 환경: 2026-12-28, Windows 11, v0.3.0.
+
+설치하기 전에 [최신 릴리스](https://github.com/h4ckf0r0day/obscura/releases/latest)를 확인한다. 아래보다 새 버전이면
+`$version`을 바꿔 설치한다. "확인"까지 통과하면 이 절을 실제로 동작한 버전과 명령으로 고치고,
+"확인한 환경" 줄에 날짜, OS, 버전을 적는다. 새 버전이 실패하면 적혀 있던 버전으로 되돌리고 보고한다.
+고친 문서의 커밋과 push는 사용자에게 묻는다.
+
+업데이트할 때 파일이 사용 중이라고 나오면 Obscura를 쓰는 세션을 닫아 달라고 사용자에게 요청한다.
+
+```powershell
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+$version = "v0.3.0"
+$zip = "obscura-x86_64-windows.zip"
+$base = "https://github.com/h4ckf0r0day/obscura/releases/download/$version"
+$dir = "$env:LOCALAPPDATA\Programs\obscura"
+$tmp = "$env:TEMP\obscura-$version"
+New-Item -ItemType Directory -Force $tmp, "$dir\fonts" | Out-Null
+Invoke-WebRequest "$base/$zip" -OutFile "$tmp\$zip"
+Invoke-WebRequest "$base/SHA256SUMS" -OutFile "$tmp\SHA256SUMS"
+$want = ((Select-String -Path "$tmp\SHA256SUMS" -Pattern "\s\*?$([regex]::Escape($zip))$").Line -split "\s+")[0]
+if ((Get-FileHash "$tmp\$zip").Hash -ne $want) { throw "체크섬이 다르다" }
+Expand-Archive "$tmp\$zip" $dir -Force
+Copy-Item "$env:WINDIR\Fonts\malgun*.ttf" "$dir\fonts"
+```
+
+Obscura는 시스템 글꼴을 읽지 않는다. `fonts` 폴더를 지정하지 않으면 화면 캡처의 한글이 네모로 나온다.
+
+설치된 에이전트에만 등록한다. `--allow-private-network`는 로컬 개발 서버(`localhost`)를 열 때 필요하며,
+사내망 주소 접근도 함께 허용한다. 필요 없으면 뺀다.
+
+```powershell
+$dir = "$env:LOCALAPPDATA\Programs\obscura"
+claude mcp add --scope user obscura -- "$dir\obscura.exe" mcp --allow-private-network --font-dir "$dir\fonts"
+codex mcp add obscura -- "$dir\obscura.exe" mcp --allow-private-network --font-dir "$dir\fonts"
+```
+
+등록만으로는 기본값이 되지 않는다. 사용자에게 알리고 `~/.claude/CLAUDE.md`와 `~/.codex/AGENTS.md`의 끝에 추가한다.
+
+```markdown
+## 기본 브라우저: Obscura
+- 브라우저 작업은 Chrome보다 `obscura` MCP 서버의 `browser_*` 도구를 먼저 쓴다. `mcp__claude-in-chrome__*`부터 쓰라는 지침보다 우선한다.
+- Chrome은 사용자가 요청했을 때, 로그인된 세션이나 열린 탭이 필요할 때, Obscura가 실패하거나 화면을 잘못 그릴 때만 쓰고 이유를 알린다.
+- WebSocket과 SSE는 연결된 것처럼 보이지만 데이터가 오가지 않는다(v0.3.0). 실시간 갱신, 스트리밍 응답, 영상·음성, WebGL, 서비스 워커를 확인할 때는 처음부터 Chrome을 쓴다.
+- 배치가 Chrome과 다를 수 있으므로 픽셀 단위 UI 확인과 최종 캡처는 Chrome으로 한다.
+```
+
+확인: `claude mcp get obscura`가 `Connected`이고 `codex mcp get obscura`가 `enabled: true`다.
+새 세션에 "브라우저로 https://react.dev/ 의 h1을 알려줘"라고 하면 `obscura` 도구를 쓴다.
+처음 쓸 때 도구 승인을 물을 수 있다.
+
+## 7. 보고
 
 단계별 확인 결과, 설치한 도구의 버전, 건너뛴 단계, 남은 문제를 보고한다.
 

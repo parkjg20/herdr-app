@@ -1,11 +1,20 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, theme, run, window, keys, checking, props } from "herdr";
+import { spaces, agents, theme, run, window, keys, checking, props, exec, home, readTextFile } from "herdr";
 import * as usage from "./usage.js";
 
 // How often each source is asked: Claude is a web API, Codex a local log scan.
 const POLL = { claude: 300000, codex: 60000 };
 const NAMES = { claude: "Claude", codex: "Codex" };
+
+// The local WeKnora stack (docs/agent-setup.md) comes up with the app. Only where it was
+// installed; safe to repeat, since a running stack stays as it is.
+export async function startWeknora() {
+  const script = `${home()}/.weknora/up.mjs`;
+  if (await readTextFile(script) == null) return;
+  const { code, stderr } = await exec("node", [script], { timeout: 600000 });
+  if (code) throw new Error(stderr);
+}
 
 const left = (at) => {
   const m = Math.max(0, Math.round((at - Date.now()) / 60000));
@@ -63,6 +72,7 @@ export default class WorkspaceStatus extends View {
   init(_props, cx) {
     this.usage = {};
     if (checking()) return;
+    startWeknora().catch((e) => console.error("weknora:", e));
     cx.timer.every(60000, (cx) => cx.notify());
     for (const [name, every] of Object.entries(POLL)) {
       const load = (cx) => cx.spawn(async (cx) => {

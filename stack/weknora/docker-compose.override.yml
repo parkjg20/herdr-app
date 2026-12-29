@@ -1,0 +1,19 @@
+# 로컬 개인용 설정 (저장소 원본 compose는 건드리지 않음)
+# - 화면은 127.0.0.1:8090 에서만 열고, 백엔드 8080 은 외부에 열지 않는다 (MCP 는 프론트 nginx 가 /mcp/ 로 전달)
+# - 임베딩용 Ollama 를 같은 네트워크에 둔다 (외부 포트 없음)
+services:
+  frontend:
+    ports: !override
+      - "127.0.0.1:8090:80"
+  app:
+    ports: !reset []
+  ollama:
+    image: ollama/ollama:latest
+    container_name: weknora-ollama
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - WeKnora-network
+volumes:
+  ollama_data:

@@ -198,3 +198,18 @@ test("the status row shows the plan beside the agent's name", async () => {
   expect(textOf(status.meter(t, "claude").node)).toBe("Claude(Ultra) wk 30%");
   expect(textOf(status.meter(t, "codex").node)).toBe("Codex wk 35%");
 });
+
+test("the status row starts the WeKnora stack only where it is installed", async () => {
+  const start = async (script: string | null, code = 0) => {
+    const calls: unknown[][] = [];
+    const run = await load("workspace-status/main.js", "startWeknora", {
+      View: class {}, home: () => "/h", readTextFile: async (path: string) => path === "/h/.weknora/up.mjs" ? script : null,
+      exec: async (...args: unknown[]) => { calls.push(args.slice(0, 2)); return { code, stdout: "", stderr: "no docker" }; },
+    });
+    await run();
+    return calls;
+  };
+  expect(await start(null)).toEqual([]);
+  expect(await start("x")).toEqual([["node", ["/h/.weknora/up.mjs"]]]);
+  expect(start("x", 1)).rejects.toThrow("no docker");
+});

@@ -178,7 +178,12 @@ codex mcp add obscura -- "$dir/obscura" mcp --allow-private-network --font-dir "
 새 세션에 "브라우저로 https://react.dev/ 의 h1을 알려줘"라고 하면 `obscura` 도구를 쓴다.
 처음 쓸 때 도구 승인을 물을 수 있다.
 
-## 7. 보고
+## 7. WeKnora 스택과 스킬
+
+[에이전트 환경](agent-setup.md)을 따라 문서 보관·검색용 WeKnora 스택과 스킬을 설치한다.
+Herdr 실행에는 필요 없으므로, 실패하면 건너뛰고 보고한다.
+
+## 8. 보고
 
 단계별 확인 결과, 설치한 도구의 버전, 건너뛴 단계, 남은 문제를 보고한다.
 

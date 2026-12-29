@@ -1300,17 +1300,6 @@ fn confirm_dialog_background_follows_the_frame_corners(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn do_next_popup_shows_the_step_and_its_recap(cx: &mut TestAppContext) {
-    cx.update(herdr_shell::init);
-    let staged = Staged::new();
-    let p = json!({"overlay": "o1", "next": {"text": "push the branch", "context": "Fixed it. Next: push the branch", "terminal": "t1"}});
-    let tree = describe(cx, &staged, "mods/sheet-pane", true, p, updates("current", "current"), None).unwrap();
-    for shown in ["push the branch", "Fixed it. Next: push the branch", "do-next-resume"] {
-        assert!(tree.contains(shown), "{shown}: {tree}");
-    }
-}
-
-#[gpui::test]
 fn pane_header_divider_faces_the_terminal(cx: &mut TestAppContext) {
     cx.update(herdr_shell::init);
     let staged = Staged::new();

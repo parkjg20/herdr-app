@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "title": "결정함",
+  "palette": [
+    { "title": "결정함 열기/닫기", "command": "layout.toggle", "args": { "id": "decisions" }, "words": "decisions inbox questions approvals 질문 승인" }
+  ]
+}

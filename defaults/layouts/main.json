@@ -66,6 +66,19 @@
               "outside": "chrome"
             },
             "padding": 0
+          },
+          "decisions": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            },
+            "padding": 0
           }
         },
         "8": {
@@ -108,6 +121,19 @@
               "outside": "chrome"
             },
             "padding": 0
+          },
+          "decisions": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            },
+            "padding": 0
           }
         },
         "12": {
@@ -139,6 +165,19 @@
             }
           },
           "panel": {
+            "background": "background",
+            "corners": {
+              "radii": [
+                11,
+                11,
+                11,
+                11
+              ],
+              "outside": "chrome"
+            },
+            "padding": 0
+          },
+          "decisions": {
             "background": "background",
             "corners": {
               "radii": [
@@ -236,6 +275,19 @@
             "mod": "sheet-side",
             "props": {
               "part": "top"
+            }
+          }
+        },
+        {
+          "id": "decisions-bar",
+          "type": "block",
+          "size": {
+            "px": 34
+          },
+          "content": {
+            "mod": "decisions",
+            "props": {
+              "part": "bar"
             }
           }
         },
@@ -404,6 +456,29 @@
                           }
                         }
                       ]
+                    }
+                  ],
+                  "padding": [
+                    1,
+                    0
+                  ]
+                },
+                {
+                  "id": "decisions",
+                  "type": "column",
+                  "hidden": true,
+                  "size": {
+                    "px": 360
+                  },
+                  "min": 280,
+                  "max": 900,
+                  "children": [
+                    {
+                      "id": "decisions-body",
+                      "type": "block",
+                      "content": {
+                        "mod": "decisions"
+                      }
                     }
                   ],
                   "padding": [

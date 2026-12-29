@@ -207,20 +207,20 @@ Names are kept in shared `"agents.summaries"`, for the `agents` mod too.
 `sheet-tabs` shows tabs, opens the new-tab menu, has the Floorplan button and
 remembers the Files or Changes panel per space. The welcome sets which panels are available in
 shared `"workspace.panels"`. `sheet-pane` draws pane headers with
-their folder's git branch. While Claude Code waits after a recap (it writes one
-some minutes after its last answer, when its terminal lost focus) or a
-compaction, the header shows **Do next** there instead (the Agents list reads it, so a
-layout needs both): the recap's last step, or the
-summary's `Do next: ...` line. A click shows all of it, **이어서 하기** sends it to
-Claude as the next message, and the next turn ends it. The agent's row in the
-Agents list has a tag for it before its name: `[확인필요]` waits for the person's
-answer or action, `[리뷰]` is about a review, `[완료]` has nothing left, `[대기]` is
-any other next step. It's told from the recap's words, without a model. Only agents on this
-computer have it. Claude Code writes the `Do next:` line in a compaction summary only when told to: a
-`PreCompact` hook in `~/.claude/settings.json` whose output asks for one
-(its recap can't be told). The Agents heading counts agents (with how many
+their folder's git branch. The Agents heading counts agents (with how many
 need you when they are grouped by space). Under the sheet, `workspace-status`
 with `bare` in its props (no top line, no machine name) shows the usage.
+
+The sidebar's **결정함** row (the `decisions` mod with `"part": "bar"`) counts the stopped
+agents that wait for the person, and opens the list beside the panes (the hidden
+`decisions` column; bind `layout.toggle` with `{"id": "decisions"}` for a key). Blocked agents
+come first, with the prompt their terminal shows, and are answered in that terminal. Then come
+the questions in each Claude's last answer: **답하기** sends a reply with `hc send` and moves on
+to the next one, **치우기** puts one away until that agent stops again. The other stopped agents
+are folded below. Questions are told from the answer's words, without a model, so one can be
+missed: end an answer that needs the person with a plain question ("…할까요?") to be listed.
+Only the answers of Claude Code on this computer can be read; Codex and other machines are
+listed when blocked.
 
 Under Settings > Look, Pane gaps sets the space between split panes
 (off, 4, 8 or 12), and Sidebar button chooses whether the button folds

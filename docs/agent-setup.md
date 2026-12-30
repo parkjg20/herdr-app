@@ -34,14 +34,10 @@ WeKnora v0.9.1을 `~/workspace/weknora`에 받고(다른 곳은 `WEKNORA_STACK_D
 
 ### 이미지
 
-기본은 공식 이미지(`wechatopenai/weknora-*`)다. 고친 것은 화면(`frontend`) 하나로, LLM을 연결하지 않은 지식베이스의
-카드를 누르면 설정 창 대신 문서 목록이 열리게 한다(`stack/weknora/patches/open-kb-without-llm.patch`). 아직 Docker Hub에 올리지
-않아 `--install`에는 들어 있지 않다. 다른 컴퓨터에서는 WeKnora 폴더에서 패치를 적용하고
-`docker build -t weknora-ui:v0.9.1-1 frontend/`로 만든 뒤, 그 폴더의 `docker-compose.override.yml`에서 `frontend`에
-`image: weknora-ui:v0.9.1-1`을 적는다.
+기본은 공식 이미지(`wechatopenai/weknora-*`)다. 화면(`frontend`)만 고쳐 `parkjg20/weknora-ui`를 쓴다. LLM을 연결하지 않은
+지식베이스의 카드를 누르면 설정 창 대신 문서 목록이 열리게 한 것이고, 고친 내용은 `stack/weknora/patches/`에 있다.
 
-WeKnora를 고칠 일이 생기면 고친 서비스만
-개인 Docker Hub에 올리고, `stack/weknora/docker-compose.override.yml`의 그 서비스에 `image:`를 적는다.
+더 고칠 일이 생기면 고친 서비스만 개인 Docker Hub에 올리고, `stack/weknora/docker-compose.override.yml`의 그 서비스에 `image:`를 적는다.
 태그는 `v0.9.1-1`처럼 바탕 버전에 번호를 붙인다. 이미지에 비밀값과 `.env`를 넣지 않는다.
 
 ```yaml

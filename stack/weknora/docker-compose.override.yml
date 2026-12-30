@@ -3,6 +3,7 @@
 # - 임베딩용 Ollama 를 같은 네트워크에 둔다 (외부 포트 없음)
 services:
   frontend:
+    image: parkjg20/weknora-ui:v0.9.1-1 # patches/open-kb-without-llm.patch
     ports: !override
       - "127.0.0.1:8090:80"
   app:

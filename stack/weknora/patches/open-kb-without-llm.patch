@@ -1,0 +1,13 @@
+diff --git a/frontend/src/views/knowledge/KnowledgeBaseList.vue b/frontend/src/views/knowledge/KnowledgeBaseList.vue
+index a0ce740..261422e 100644
+--- a/frontend/src/views/knowledge/KnowledgeBaseList.vue
++++ b/frontend/src/views/knowledge/KnowledgeBaseList.vue
+@@ -1467,8 +1467,6 @@ const requestDelete = (kb: KB) => {
+ }
+ 
+ const isInitialized = (kb: KB) => {
+-  // LLM (summary) model is always required
+-  if (!kb.summary_model_id || kb.summary_model_id === '') return false
+   // Embedding model only required when RAG indexing is enabled (vector or keyword)
+   const strategy = (kb as any).indexing_strategy
+   const needsEmbedding = !strategy || strategy.vector_enabled || strategy.keyword_enabled

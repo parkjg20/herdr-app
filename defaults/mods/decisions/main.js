@@ -249,9 +249,7 @@ export default class Decisions extends View {
     if (!shared("decisions.open") || props()?.overlay) return div();
     const at = this.reply ? waiting.findIndex((i) => i.address === this.reply.address) : -1;
     if (at >= 0 && this.reply !== this.revealed) { this.revealed = this.reply; this.scroll.scroll_to_item(at); }
-    // Darker than the sidebars on a light and a dark theme, so only the cards stand out.
-    // Over the strips Herdr's frame keeps above and below.
-    return div().w(380).my(-5).rounded(11).overflow_hidden().bg(t.chrome).child(v_flex().id("decisions").w_full().py(5).bg("#0000000f").text_size(12.5)
+    return v_flex().id("decisions").w(380).text_size(12.5)
       .child(h_flex().h(32).flex_none().px(12).gap(7).items_center()
         .child(div().font_semibold().text_color(t.foreground).child("결정함"))
         .child(div().flex_1().text_color(t.muted).child(String(waiting.length)))
@@ -265,6 +263,6 @@ export default class Decisions extends View {
           .on_click((_e, cx) => { this.showRest = !this.showRest; cx.notify(); })
           .child(div().flex_1().child(`그 밖에 멈춘 세션 ${rest.length}`))
           .child(svg(`mods/workspace-chrome/chevron-${this.showRest ? "down" : "right"}.svg`).size(13)))
-          .children(this.showRest ? rest.map((i) => this.restRow(t, i)) : []))));
+          .children(this.showRest ? rest.map((i) => this.restRow(t, i)) : [])));
   }
 }

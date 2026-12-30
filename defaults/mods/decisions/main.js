@@ -1,20 +1,19 @@
 // Every stopped agent's question or approval in one list, answered from here.
-// `props.part` "bar" is the sidebar row with the count; without it, the list itself.
+// `props.part` "bell" is the button with the count under the panes; without it, the list itself,
+// floating over them. `decisions.open` in shared state opens it; mod.open (the palette, a key)
+// flips that.
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle, TextView } from "gpui-base";
-import { agents, terminals, run, theme, shared, setShared, props, settings, window, layout, exec, hc, home, checking } from "herdr";
+import { agents, terminals, run, theme, shared, setShared, props, settings, window, exec, hc, home, checking, closeOverlay } from "herdr";
 import { readFile } from "fs/promises";
 import { promptOf, readConversation, tailOf, transcriptOf } from "./read.js";
 
-// What each stopped agent left, by address: `{stop, session, said, prompt}`. The bar and the list
+// What each stopped agent left, by address: `{stop, session, said, prompt, final}`. The bell and the list
 // are copies in one VM and share it; `decisions.read` in shared state redraws both.
 const store = globalThis[Symbol.for("herdr.decisions.left")] ??= { left: new Map(), reading: 0 };
 
-function find(node, id) {
-  if (node?.id === id) return node;
-  return (node?.children ?? []).reduce((found, child) => found ?? find(child, id), null);
-}
+const toggle = () => setShared("decisions.open", !shared("decisions.open"));
 
 // Agents that stopped, and helpers waiting for an approval: a helper without a pane isn't in
 // agents(), and its parent can't answer for the person. `stop` tells one stop from the next: a new
@@ -27,9 +26,19 @@ function stopped() {
   }));
 }
 
+// The conversation a Claude's terminal shows. After ← it shows a background session's, while the
+// process under it still names the one it was opened with; the job it moved to is in its file.
+async function conversationOf(pid) {
+  const read = async (path) => JSON.parse(await readFile(`${home()}/.claude/${path}`, "utf8"));
+  const own = await read(`sessions/${pid}.json`);
+  if (!own.parkedJobId) return own;
+  const job = await read(`jobs/${own.parkedJobId}/state.json`);
+  return { cwd: job.cwd, sessionId: job.resumeSessionId ?? job.sessionId };
+}
+
 // Reads what the agents that stopped since the last look left: a blocked one's prompt from its
 // screen, a Claude's last answer from its conversation. The files are on this computer only. A
-// session can also change without a turn (/clear, /resume).
+// session can also change without a turn (/clear, /resume, or ← to another conversation).
 async function readStopped() {
   // A copy that closes while it reads (a layout switch) never gets to the end: not for good.
   if (Date.now() - store.reading < 60000) return;
@@ -43,10 +52,12 @@ async function readStopped() {
         if (a.status === "blocked") {
           next.set(a.address, known ?? { stop: a.stop, prompt: promptOf((await hc(["read", a.address, "--lines", "0"])).stdout) });
         } else if (a.app === "claude-code" && !a.address.includes("/")) {
-          const s = JSON.parse(await readFile(`${home()}/.claude/sessions/${a.pid}.json`, "utf8"));
-          if (known?.session === s.sessionId) { next.set(a.address, known); continue; }
+          const s = await conversationOf(a.pid);
+          if (known?.final && known.session === s.sessionId) { next.set(a.address, known); continue; }
           const [command, args] = tailOf(transcriptOf(home(), s.cwd, s.sessionId), window()?.platform === "windows");
-          next.set(a.address, { stop: a.stop, session: s.sessionId, said: readConversation((await exec(command, args)).stdout) });
+          // The answer can reach the file after the stop shows: one read right then is checked again.
+          const final = !(Date.now() - a.since < 5000);
+          next.set(a.address, { stop: a.stop, session: s.sessionId, final, said: readConversation((await exec(command, args)).stdout) });
         }
       } catch {} // gone meanwhile, or no such session or conversation (yet)
       changed ||= next.get(a.address) !== old.get(a.address);
@@ -85,12 +96,17 @@ function age(since) {
 
 export default class Decisions extends View {
   init(_props, cx) {
-    this.bar = props()?.part === "bar";
+    this.bell = props()?.part === "bell";
     this.open = new Set(); // whole answers shown
     this.showRest = false;
     this.reply = null; // the one answer being written: {address, stop, input, sending, error}
     this.scroll = ScrollHandle.new();
     if (checking()) return;
+    const { overlay } = props() ?? {};
+    if (overlay) {
+      toggle();
+      return void cx.timer.after(0, () => closeOverlay(overlay));
+    }
     cx.timer.every(10000, (cx) => { if (window()?.visible) cx.spawn(readStopped); });
     cx.spawn(readStopped);
   }
@@ -213,19 +229,14 @@ export default class Decisions extends View {
       .child(div().flex_none().text_size(11).text_color(t.muted).child(age(item.since)));
   }
 
-  renderBar(t, count) {
-    const root = layout(), narrow = (find(root, "sidebar")?.size?.px ?? Infinity) < 160;
-    const panel = find(root, "decisions"), on = Boolean(panel) && !panel.hidden;
-    const badge = div().flex_none().px(6).rounded(5).text_size(11).font_semibold()
-      .bg(count ? t.blocked + "26" : t.hover).text_color(count ? t.blocked : t.dim).child(String(count));
-    return h_flex().size_full().px(narrow ? 3 : 8).items_center()
-      .child(h_flex().id("decisions-toggle").h(28).w_full().px(narrow ? 0 : 8).gap(narrow ? 3 : 8).items_center().rounded(7).cursor_pointer()
-        .when(narrow, (el) => el.justify_center()).when(on, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
+  renderBell(t, count) {
+    return h_flex().size_full().pr(10).justify_end().items_center().bg(t.chrome)
+      .child(h_flex().id("decisions-toggle").h(24).px(6).gap(4).items_center().rounded(6).cursor_pointer()
+        .when(Boolean(shared("decisions.open")), (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
         .tooltip(count ? `답이나 승인을 기다리는 세션 ${count}개` : "기다리는 질문이 없습니다")
-        .on_click(() => run("layout.toggle", { id: "decisions" }))
-        .child(svg("mods/decisions/inbox.svg").size(narrow ? 13 : 15).flex_none().text_color(t.muted))
-        .when(!narrow, (el) => el.child(div().flex_1().min_w(0).truncate().text_size(13).text_color(t.foreground).child("결정함")))
-        .child(badge));
+        .on_click(toggle)
+        .child(svg("mods/decisions/bell.svg").size(14).flex_none().text_color(count ? t.blocked : t.muted))
+        .when(count > 0, (el) => el.child(div().text_size(11).font_semibold().text_color(t.blocked).child(String(count)))));
   }
 
   render(cx) {
@@ -234,17 +245,19 @@ export default class Decisions extends View {
     const list = items();
     this.watch(cx, list);
     const waiting = list.filter((i) => i.kind !== "rest"), rest = list.filter((i) => i.kind === "rest");
-    if (this.bar) return this.renderBar(t, waiting.length);
+    if (this.bell) return this.renderBell(t, waiting.length);
+    if (!shared("decisions.open") || props()?.overlay) return div();
     const at = this.reply ? waiting.findIndex((i) => i.address === this.reply.address) : -1;
     if (at >= 0 && this.reply !== this.revealed) { this.revealed = this.reply; this.scroll.scroll_to_item(at); }
     // Darker than the sidebars on a light and a dark theme, so only the cards stand out.
-    return div().size_full().bg(t.chrome).child(v_flex().id("decisions").size_full().min_h(0).bg("#0000000f").text_size(12.5)
+    // Over the strips Herdr's frame keeps above and below.
+    return div().w(380).my(-5).rounded(11).overflow_hidden().bg(t.chrome).child(v_flex().id("decisions").w_full().py(5).bg("#0000000f").text_size(12.5)
       .child(h_flex().h(32).flex_none().px(12).gap(7).items_center()
         .child(div().font_semibold().text_color(t.foreground).child("결정함"))
         .child(div().flex_1().text_color(t.muted).child(String(waiting.length)))
         .child(div().id("decisions-close").p(4).rounded(5).text_color(t.muted).cursor_pointer().tooltip("닫기").hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => run("layout.hide", { id: "decisions" })).child(svg("mods/workspace-chrome/x.svg").size(13))))
-      .child(v_flex().id("decisions-list").flex_1().min_h(0).px(8).pb(8).gap(8).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
+          .on_click(toggle).child(svg("mods/workspace-chrome/x.svg").size(13))))
+      .child(v_flex().id("decisions-list").max_h(520).px(8).pb(8).gap(8).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
         .children(waiting.map((i) => this.card(t, i)))
         .when(!waiting.length, (el) => el.child(div().px(4).py(8).text_color(t.muted).child("기다리는 질문이나 승인이 없습니다.")))
         .when(rest.length > 0, (el) => el.child(h_flex().id("decisions-rest").h(28).flex_none().px(8).gap(6).items_center().rounded(6).cursor_pointer()

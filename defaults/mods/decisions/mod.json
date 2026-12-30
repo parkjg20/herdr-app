@@ -1,7 +1,8 @@
 {
   "place": "none",
   "title": "결정함",
+  "overlay": { "kind": "popup", "width": 1, "height": 1, "frame": "none" },
   "palette": [
-    { "title": "결정함 열기/닫기", "command": "layout.toggle", "args": { "id": "decisions" }, "words": "decisions inbox questions approvals 질문 승인" }
+    { "title": "결정함 열기/닫기", "command": "mod.open", "args": { "name": "decisions" }, "words": "decisions inbox questions approvals 질문 승인" }
   ]
 }

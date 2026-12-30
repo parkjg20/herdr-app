@@ -101,8 +101,8 @@ async function world(list: any[], conversations: Record<string, string>, part?: 
   const source = (await Bun.file(new URL("../defaults/mods/decisions/main.js", import.meta.url)).text())
     .replace(/^import .*;\n/gm, "").replace("export default class Decisions", "return class Decisions");
   const state = {
-    agents: list, helpers: [] as any[], screens: {} as Record<string, string>, turns: {} as Record<string, number>, sessions: {} as Record<string, string>, conversations,
-    shared: {} as Record<string, any>, reads: [] as string[], runs: [] as unknown[][], sent: [] as string[][], reply: { code: 0, stderr: "" },
+    agents: list, helpers: [] as any[], screens: {} as Record<string, string>, turns: {} as Record<string, number>, sessions: {} as Record<string, string>, jobs: {} as Record<string, string>, conversations,
+    shared: { "decisions.open": true } as Record<string, any>, reads: [] as string[], runs: [] as unknown[][], sent: [] as string[][], reply: { code: 0, stderr: "" },
   };
   delete (globalThis as any)[Symbol.for("herdr.decisions.left")];
   const tasks: Promise<unknown>[] = [], timers: ((cx: any) => void)[] = [];
@@ -115,10 +115,15 @@ async function world(list: any[], conversations: Record<string, string>, part?: 
     InputState: { new: () => { const input = { text: "", value: () => input.text, on() {}, focus() {}, blur() {} }; return input; } },
     agents: () => state.agents, spaces: () => [], props: () => ({ part }), theme: () => ({ blocked: "#ff0000", accent: "#0000ff" }),
     terminals: () => [...state.agents.map((a) => ({ address: a.address, turn: state.turns[a.address] ?? 1, foreground: { pid: a.address } })), ...state.helpers],
-    window: () => ({ platform: "linux", visible: true }), layout: () => ({ id: "root", children: [{ id: "sidebar", size: { px: 268 } }, { id: "decisions", hidden: true }] }),
+    window: () => ({ platform: "linux", visible: true }),
     shared: (key: string) => state.shared[key], setShared: (key: string, value: unknown) => { state.shared[key] = value; },
-    run: (...args: unknown[]) => { state.runs.push(args); }, checking: () => false, home: () => "/h",
-    readFile: async (path: string) => JSON.stringify({ sessionId: state.sessions[path.match(/(\w+)\.json/)![1]] ?? path.match(/(\w+)\.json/)![1], cwd: "/w" }),
+    run: (...args: unknown[]) => { state.runs.push(args); }, checking: () => false, closeOverlay() {}, home: () => "/h",
+    readFile: async (path: string) => {
+      const [, job] = path.match(/jobs\/(\w+)\/state\.json/) ?? [];
+      if (job) return JSON.stringify({ sessionId: job, resumeSessionId: state.sessions[job], cwd: "/w" });
+      const pid = path.match(/(\w+)\.json/)![1];
+      return JSON.stringify({ sessionId: state.sessions[pid] ?? pid, cwd: "/w", parkedJobId: state.jobs[pid] });
+    },
     exec: async (_c: string, args: string[]) => { const id = args[2].match(/(\w+)\.jsonl/)![1]; state.reads.push(id); return { code: 0, stdout: state.conversations[id] ?? "" }; },
     hc: async (args: string[]) => {
       if (args[0] === "read") return { code: 0, stdout: state.screens[args[1]] ?? "" };
@@ -183,6 +188,29 @@ test("a conversation is read once per stop, and again for another session", asyn
   expect(w.state.reads).toEqual(["t1", "s2"]);
 });
 
+test("a terminal that moved to a background session shows that session's question", async () => {
+  const w = await world([agent("t1", "done", 10)], { t1: tail(says("설치할까요?")), j1: tail(says("push할까요?")), s2: tail(says("병합할까요?")) });
+  expect(textOf(await w.render())).toContain("설치할까요?");
+  w.state.jobs.t1 = "j1";
+  w.state.turns.t1 = 2;
+  await w.render();
+  expect(textOf(await w.render())).toContain("push할까요?");
+  w.state.sessions.j1 = "s2"; // compacted: the job goes on in another file
+  w.state.turns.t1 = 3;
+  await w.render();
+  const tree = textOf(await w.render());
+  expect(tree).toContain("병합할까요?");
+  expect(tree).not.toContain("설치할까요?");
+});
+
+test("an answer written after the stop showed replaces the one before it", async () => {
+  const w = await world([agent("t1", "done", Date.now())], { t1: tail(says("설치할까요?")) });
+  w.state.conversations.t1 = tail(says("push할까요?"));
+  w.view.stops = null;
+  await w.render();
+  expect(textOf(await w.render())).toContain("push할까요?");
+});
+
 test("a copy closed while it read doesn't stop the others for good", async () => {
   const w = await world([], { t1: tail(says("push할까요?")) });
   const store = (globalThis as any)[Symbol.for("herdr.decisions.left")];
@@ -234,9 +262,11 @@ test("one put away comes back with its next stop", async () => {
   expect(cards(await w.render())).toEqual(["decision-t1"]);
 });
 
-test("the sidebar row counts what waits and opens the list", async () => {
-  const w = await world([agent("t1", "done", 20), agent("t2", "blocked", 10), agent("t3", "working", 10)], { t1: tail(says("push할까요?")) }, "bar");
-  expect(textOf(await w.render())).toBe("결정함 2");
+test("the bell counts what waits and opens the list", async () => {
+  const w = await world([agent("t1", "done", 20), agent("t2", "blocked", 10), agent("t3", "working", 10)], { t1: tail(says("push할까요?")) }, "bell");
+  expect(textOf(await w.render())).toBe("2");
   await w.click("decisions-toggle");
-  expect(w.state.runs).toEqual([["layout.toggle", { id: "decisions" }]]);
+  expect(w.state.shared["decisions.open"]).toBe(false);
+  await w.click("decisions-toggle");
+  expect(w.state.shared["decisions.open"]).toBe(true);
 });

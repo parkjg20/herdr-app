@@ -66,19 +66,6 @@
               "outside": "chrome"
             },
             "padding": 0
-          },
-          "decisions": {
-            "background": "background",
-            "corners": {
-              "radii": [
-                11,
-                11,
-                11,
-                11
-              ],
-              "outside": "chrome"
-            },
-            "padding": 0
           }
         },
         "8": {
@@ -121,19 +108,6 @@
               "outside": "chrome"
             },
             "padding": 0
-          },
-          "decisions": {
-            "background": "background",
-            "corners": {
-              "radii": [
-                11,
-                11,
-                11,
-                11
-              ],
-              "outside": "chrome"
-            },
-            "padding": 0
           }
         },
         "12": {
@@ -165,19 +139,6 @@
             }
           },
           "panel": {
-            "background": "background",
-            "corners": {
-              "radii": [
-                11,
-                11,
-                11,
-                11
-              ],
-              "outside": "chrome"
-            },
-            "padding": 0
-          },
-          "decisions": {
             "background": "background",
             "corners": {
               "radii": [
@@ -275,19 +236,6 @@
             "mod": "sheet-side",
             "props": {
               "part": "top"
-            }
-          }
-        },
-        {
-          "id": "decisions-bar",
-          "type": "block",
-          "size": {
-            "px": 34
-          },
-          "content": {
-            "mod": "decisions",
-            "props": {
-              "part": "bar"
             }
           }
         },
@@ -462,35 +410,22 @@
                     1,
                     0
                   ]
-                },
-                {
-                  "id": "decisions",
-                  "type": "column",
-                  "hidden": true,
-                  "size": {
-                    "px": 360
-                  },
-                  "min": 280,
-                  "max": 900,
-                  "children": [
-                    {
-                      "id": "decisions-body",
-                      "type": "block",
-                      "content": {
-                        "mod": "decisions"
-                      }
-                    }
-                  ],
-                  "padding": [
-                    1,
-                    0
-                  ]
                 }
               ],
               "divider": {
                 "width": 1,
                 "color": "border"
-              }
+              },
+              "floating": [
+                {
+                  "id": "decisions",
+                  "edge": "bottom",
+                  "align": "end",
+                  "content": {
+                    "mod": "decisions"
+                  }
+                }
+              ]
             },
             {
               "id": "sheet-right-margin",
@@ -503,17 +438,37 @@
           ]
         },
         {
-          "id": "status",
-          "type": "block",
+          "id": "foot",
+          "type": "row",
           "size": {
             "px": 32
           },
-          "content": {
-            "mod": "workspace-status",
-            "props": {
-              "bare": true
+          "resizable": false,
+          "children": [
+            {
+              "id": "status",
+              "type": "block",
+              "content": {
+                "mod": "workspace-status",
+                "props": {
+                  "bare": true
+                }
+              }
+            },
+            {
+              "id": "decisions-bell",
+              "type": "block",
+              "size": {
+                "px": 52
+              },
+              "content": {
+                "mod": "decisions",
+                "props": {
+                  "part": "bell"
+                }
+              }
             }
-          }
+          ]
         }
       ]
     }

@@ -211,10 +211,10 @@ their folder's git branch. The Agents heading counts agents (with how many
 need you when they are grouped by space). Under the sheet, `workspace-status`
 with `bare` in its props (no top line, no machine name) shows the usage.
 
-The sidebar's **결정함** row (the `decisions` mod with `"part": "bar"`) counts the stopped
-agents that wait for the person, and opens the list beside the panes (the hidden
-`decisions` column; bind `layout.toggle` with `{"id": "decisions"}` for a key). Blocked agents
-come first, with the prompt their terminal shows, and are answered in that terminal. Then come
+The bell at the bottom right (the `decisions` mod with `"part": "bell"`) counts the stopped
+agents that wait for the person, and opens the **결정함** list over the panes (the
+`decisions` floating block; bind `mod.open` with `{"name": "decisions"}` for a key).
+Blocked agents come first, with the prompt their terminal shows, and are answered in that terminal. Then come
 the questions in each Claude's last answer: **답하기** sends a reply with `hc send` and moves on
 to the next one, **치우기** puts one away until that agent stops again. The other stopped agents
 are folded below. Questions are told from the answer's words, without a model, so one can be

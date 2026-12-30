@@ -209,8 +209,8 @@ export default class Decisions extends View {
     return h_flex().id(`rest-${item.address}`).h(28).px(8).gap(7).flex_none().items_center().rounded(6).cursor_pointer()
       .hover((s) => s.bg(t.hover)).when(Boolean(last), (el) => el.tooltip(last)).on_click(() => this.goTo(item))
       .child(div().flex_none().max_w(150).truncate().text_color(t.muted).child(item.name))
-      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(last))
-      .child(div().flex_none().text_size(11).text_color(t.dim).child(age(item.since)));
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(last))
+      .child(div().flex_none().text_size(11).text_color(t.muted).child(age(item.since)));
   }
 
   renderBar(t, count) {
@@ -237,20 +237,21 @@ export default class Decisions extends View {
     if (this.bar) return this.renderBar(t, waiting.length);
     const at = this.reply ? waiting.findIndex((i) => i.address === this.reply.address) : -1;
     if (at >= 0 && this.reply !== this.revealed) { this.revealed = this.reply; this.scroll.scroll_to_item(at); }
-    return v_flex().id("decisions").size_full().min_h(0).bg(t.background).text_size(12.5)
+    // Darker than the sidebars on a light and a dark theme, so only the cards stand out.
+    return div().size_full().bg(t.chrome).child(v_flex().id("decisions").size_full().min_h(0).bg("#0000000f").text_size(12.5)
       .child(h_flex().h(32).flex_none().px(12).gap(7).items_center()
         .child(div().font_semibold().text_color(t.foreground).child("결정함"))
-        .child(div().flex_1().text_color(t.dim).child(String(waiting.length)))
-        .child(div().id("decisions-close").p(4).rounded(5).text_color(t.dim).cursor_pointer().tooltip("닫기").hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .child(div().flex_1().text_color(t.muted).child(String(waiting.length)))
+        .child(div().id("decisions-close").p(4).rounded(5).text_color(t.muted).cursor_pointer().tooltip("닫기").hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => run("layout.hide", { id: "decisions" })).child(svg("mods/workspace-chrome/x.svg").size(13))))
       .child(v_flex().id("decisions-list").flex_1().min_h(0).px(8).pb(8).gap(8).overflow_y_scrollbar().mode("hover").track_scroll(this.scroll)
         .children(waiting.map((i) => this.card(t, i)))
-        .when(!waiting.length, (el) => el.child(div().px(4).py(8).text_color(t.dim).child("기다리는 질문이나 승인이 없습니다.")))
+        .when(!waiting.length, (el) => el.child(div().px(4).py(8).text_color(t.muted).child("기다리는 질문이나 승인이 없습니다.")))
         .when(rest.length > 0, (el) => el.child(h_flex().id("decisions-rest").h(28).flex_none().px(8).gap(6).items_center().rounded(6).cursor_pointer()
-          .text_size(11.5).font_medium().text_color(t.dim).hover((s) => s.bg(t.hover))
+          .text_size(11.5).font_medium().text_color(t.muted).hover((s) => s.bg(t.hover))
           .on_click((_e, cx) => { this.showRest = !this.showRest; cx.notify(); })
           .child(div().flex_1().child(`그 밖에 멈춘 세션 ${rest.length}`))
           .child(svg(`mods/workspace-chrome/chevron-${this.showRest ? "down" : "right"}.svg`).size(13)))
-          .children(this.showRest ? rest.map((i) => this.restRow(t, i)) : [])));
+          .children(this.showRest ? rest.map((i) => this.restRow(t, i)) : []))));
   }
 }

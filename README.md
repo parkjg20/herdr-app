@@ -2,6 +2,32 @@
 
 Herdr is a desktop app for terminals and coding agents. Keep work in spaces, see which agents need you, and leave terminals running when you close the window.
 
+## 이 포크에서만 제공하는 기능
+
+[herdrdev/herdr-app](https://github.com/herdrdev/herdr-app)의 개인 포크다. 원본 위에 아래 기능을 더했다.
+
+**에이전트**
+
+- **결정함:** 오른쪽 아래 종 아이콘에 답이나 승인을 기다리는 에이전트 수가 보인다. 누르면 질문이 작업 화면 위에 목록으로 뜨고, 질문에는 거기서 바로 답할 수 있다. 승인은 해당 터미널에서 한다.
+- **하위 세션 표시:** Claude Code의 백그라운드 세션과 하위 에이전트가 시작한 에이전트 아래에 나온다. 백그라운드 세션은 눌러서 연다.
+- **목록 정리:** 급한 순서로 보면서 스페이스별로 묶는다. 우클릭으로 이름 변경, 고정, 삭제를 한다.
+- **사용량:** 창 아래에 Claude와 Codex의 요금제, 한도 사용률, 초기화까지 남은 시간이 보인다.
+
+**파일과 터미널**
+
+- **Floorplan:** 에이전트가 작업하는 폴더의 코드 구조도를 옆에 열고, 바뀐 파일이 있는 부분을 강조한다. `floorplan` 스킬이 만든 `floorplan/graph.json`이 필요하다.
+- **우클릭으로 열기:** 터미널에서 선택한 글의 주소와 파일 경로를 모두 찾아 브라우저, VS Code, 텍스트 편집기로 열거나 복사한다.
+- **파일 패널:** Markdown을 서식 있게 보여 주고, 새로고침과 기본 프로그램으로 열기를 지원한다.
+- **`classic` 레이아웃:** 예전 창 모양을 골라 쓸 수 있다.
+
+**함께 쓰는 도구**
+
+- **WeKnora:** Claude의 메모리와 작성한 문서를 로컬에서 보관하고 검색한다. 설치해 두면 Herdr를 켤 때 함께 시작한다. [설정 가이드](docs/agent-setup.md)
+
+설치는 직접 빌드해서 한다: [Windows](docs/install-windows.md) · [macOS](docs/install-macos.md) · [Linux](docs/install-linux.md). 평소 Windows에서 쓰며, macOS와 Linux에서는 모든 기능을 확인하지 못했다.
+
+아래부터는 원본 README다. **아래 Install의 명령은 이 포크가 아니라 공식 버전을 설치한다.**
+
 ## Install
 
 ### Linux and macOS

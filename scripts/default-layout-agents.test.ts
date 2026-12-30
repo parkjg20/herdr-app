@@ -31,7 +31,7 @@ const agent = (address: string, space: string, status: string, more = {}) => ({
   program, title: "", status, seq: 0, focused: false, pinned: false, state: "live", labels: {}, ...more,
 });
 
-async function world(list: any[], sessions: unknown[] = [], store: Record<string, unknown> = {}) {
+async function world(list: any[], sessions: unknown[] = [], store: Record<string, unknown> = {}, said = "") {
   const data = new Map<string, string>(), overlays: any[] = [], hcCalls: string[][] = [], order: string[][] = [];
   const timers: ((cx: unknown) => void)[] = [], tasks: Promise<unknown>[] = [];
   let rendering = false;
@@ -42,7 +42,8 @@ async function world(list: any[], sessions: unknown[] = [], store: Record<string
     shared: (key: string) => store[key], setShared: (key: string, value: unknown) => { store[key] = value; },
     setAgentOrder: (addresses: string[]) => order.push(addresses), openOverlay: (overlay: unknown) => overlays.push(overlay),
     run() {}, notify() {}, home: () => "/home/me", window: () => ({ visible: true, platform: "linux" }),
-    exec: async () => ({ code: 0, stdout: JSON.stringify(sessions) }),
+    // `claude agents --json`, and grep over a conversation (exit 0: found, 1: not).
+    exec: async (cmd: string, args: string[]) => cmd === "claude" ? { code: 0, stdout: JSON.stringify(sessions) } : { code: said.includes(args[1]) ? 0 : 1, stdout: "" },
     hc: async (args: string[]) => { hcCalls.push(args); return { code: 0, stdout: '{"address":"t9"}' }; },
     localStorage: { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => data.set(key, value) },
     div: element, h_flex: element, svg: element, image: element, Input: { new: element },
@@ -87,8 +88,9 @@ test("grouped by space keeps one Pinned group on top and no urgency sections", a
 });
 
 test("in-process sub-agents and background sessions are listed under their agent, and one that needs you lifts it", async () => {
-  const w = await world([agent("t1", "a", "working", { records: { r1: { title: "Explore", state: "working" }, r2: { title: "Odd", state: "resting" } } })],
-    [{ kind: "background", id: "bg1", cwd: "/work/a/tree", name: "Job", state: "blocked" }, { kind: "background", id: "bg2", cwd: "/elsewhere", name: "Stray", state: "working" }]);
+  const w = await world([agent("t1", "a", "working", { foreground: { pid: 1 }, records: { r1: { title: "Explore", state: "working" }, r2: { title: "Odd", state: "resting" } } })],
+    [{ kind: "interactive", pid: 1, sessionId: "s1", cwd: "/work/a" }, { kind: "background", id: "bg1", cwd: "/work/a/tree", name: "Job", state: "blocked" },
+      { kind: "background", id: "bg2", cwd: "/work/a", name: "Stray", state: "working" }], {}, "claude attach bg1");
   const tree = w.render();
   expect(ids(tree)).toEqual(["agent-section-space-a", "agent-section-space-a-blocked", "agent-t1", "background-bg1", "record-t1-t1-r1", "record-t1-t1-r2"]);
   expect(textOf(find(tree, "background-bg1"))).toContain("Job");

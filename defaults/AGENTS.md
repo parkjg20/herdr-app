@@ -173,9 +173,9 @@ the highlighted line shows where it will land.
   In-process sub-agents (e.g. Claude Code's Agent tool) show as `records` on their
   agent's terminal, and the `agents` mod lists them under it while they run.
   Claude Code background sessions (`claude --bg`, from `claude agents --json`
-  on this computer, every 10 seconds) show under the Claude agent working in
-  their folder or nearest above it; when several are, under the one whose
-  conversation started them (none found: not listed). Click one to attach (`claude attach <id>`) in a
+  on this computer, every 10 seconds) show under the Claude agent whose current
+  conversation started them, working in their folder or above it (none found, as
+  for a session you sent to the background yourself: not listed). Click one to attach (`claude attach <id>`) in a
   terminal over the tab; closing it ends only the attach, and the session
   keeps running in the background.
   Ctrl-click (Cmd-click on macOS) a live terminal address in terminal text to

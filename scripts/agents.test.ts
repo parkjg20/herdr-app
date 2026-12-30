@@ -491,7 +491,9 @@ function bgWorld(logs: Record<string, string> = {}) {
     // `claude agents --json`, and findstr over a conversation (exit 0: found, 1: not).
     exec: async (cmd: string, args: string[]) => {
       if (cmd === "claude") return { code: 0, stdout: JSON.stringify(sessions), stderr: "" };
-      const [, needle, path] = args;
+      const [, needle, file] = args;
+      expect(file).not.toContain("/"); // findstr reads it as an option
+      const path = file.replace(/\\/g, "/");
       reads.push(path);
       return { code: logs[path]?.includes(needle.replace(/^\/C:/, "")) ? 0 : 1, stdout: "", stderr: "" };
     },
@@ -499,7 +501,7 @@ function bgWorld(logs: Record<string, string> = {}) {
     openOverlay: (o: unknown) => overlays.push(o), notify() {}, run: (...args: unknown[]) => runs.push(args),
     div: element, v_flex: element, h_flex: element, svg: element, image: element,
   };
-  return { globals, reads, hcCalls, overlays, runs };
+  return { globals, sessions, reads, hcCalls, overlays, runs };
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
 function spawner() {
@@ -507,40 +509,46 @@ function spawner() {
   return { tasks, cx: { notify() {}, stop_propagation() {}, spawn: (f: (cx: unknown) => Promise<unknown>) => { tasks.push(f({ notify() {} })); } } };
 }
 
-test("background sessions sit under the Claude agent nearest above their folder; ties go by its conversation", async () => {
-  const log = "C:/Users/me/.claude/projects/C--Work/sess-t2.jsonl";
-  const logs: Record<string, string> = { [log]: '{"stdout":"backgrounded · bbbb2222 · Two\\n  claude attach bbbb2222    open in this terminal"}' };
-  const { globals, reads } = bgWorld(logs);
+test("background sessions sit under the Claude agent whose conversation started them, while it lasts", async () => {
+  const logs: Record<string, string> = {
+    "C:/Users/me/.claude/projects/C--Work/sess-t2.jsonl": '{"stdout":"backgrounded · bbbb2222 · Two\\n  claude attach bbbb2222    open in this terminal"}',
+    "C:/Users/me/.claude/projects/C--work-api/sess-t3.jsonl": "  claude attach aaaa1111    open in this terminal",
+  };
+  const { globals, sessions, reads } = bgWorld(logs);
   const { agents } = harness([], globals);
   const { tasks, cx } = spawner();
   const poll = async () => { agents.pollBg(cx); await Promise.all(tasks); };
   await poll();
-  expect(agents.bgKids.get("t3").map((s: any) => s.id)).toEqual(["aaaa1111"]); // the only one in C:\work\api: no search
-  expect(agents.bgKids.get("t2").map((s: any) => s.id)).toEqual(["bbbb2222"]); // t1 and t2 tie: t2's conversation started it
+  expect(agents.bgKids.get("t3").map((s: any) => s.id)).toEqual(["aaaa1111"]);
+  expect(agents.bgKids.get("t2").map((s: any) => s.id)).toEqual(["bbbb2222"]);
   expect(agents.bgKids.has("t1")).toBe(false);
   expect([...agents.bgKids.values()].flat().some((s: any) => s.id === "cccc3333")).toBe(false); // under no agent's folder
-  expect(reads).toEqual(["C:/Users/me/.claude/projects/C--work/sess-t1.jsonl", log]);
   // Linked once: the next poll searches nothing.
+  const searched = reads.length;
   await poll();
-  expect(reads).toHaveLength(2);
+  expect(reads).toHaveLength(searched);
+  // After /clear the terminal holds another conversation, which started nothing.
+  sessions.find((s) => s.sessionId === "sess-t2")!.sessionId = "sess-new";
+  await poll();
+  expect(agents.bgKids.has("t2")).toBe(false);
+  expect(agents.bgKids.get("t3").map((s: any) => s.id)).toEqual(["aaaa1111"]);
 });
 
-test("a tie no conversation settles goes under no agent, not the first one, and is tried again", async () => {
+test("a session no conversation started goes under no agent, even the only one in its folder, and is tried again", async () => {
   const logs: Record<string, string> = {};
-  const { globals, reads } = bgWorld(logs);
+  const { globals } = bgWorld(logs);
   const { agents } = harness([], globals);
   const { tasks, cx } = spawner();
   const poll = async () => { agents.pollBg(cx); await Promise.all(tasks); };
   await poll();
-  expect([...agents.bgKids.values()].flat().some((s: any) => s.id === "bbbb2222")).toBe(false);
-  expect(reads).toHaveLength(2);
+  expect(agents.bgKids.size).toBe(0);
   logs["C:/Users/me/.claude/projects/C--work/sess-t1.jsonl"] = "  claude attach bbbb2222    open in this terminal";
   await poll();
   expect(agents.bgKids.get("t1").map((s: any) => s.id)).toEqual(["bbbb2222"]);
 });
 
 test("clicking a background session attaches to it in an overlay that ends only the attach when closed", async () => {
-  const { globals, hcCalls, overlays, runs } = bgWorld();
+  const { globals, hcCalls, overlays, runs } = bgWorld({ "C:/Users/me/.claude/projects/C--work-api/sess-t3.jsonl": "claude attach aaaa1111" });
   const { agents } = harness([], globals);
   const { tasks, cx } = spawner();
   agents.pollBg(cx);

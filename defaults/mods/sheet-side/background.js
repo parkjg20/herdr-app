@@ -1,15 +1,15 @@
 import { agents, exec, hc, home, notify, openOverlay, panes, terminals, window } from "herdr";
 
 // Whether a file holds the text, searched by the system: readTextFile stops at 1 MiB, and a
-// Claude conversation is often far bigger. Windows has findstr, not grep.
+// Claude conversation is often far bigger. Windows has findstr, not grep; it reads a / in a path as an option.
 async function holds(path, text, win) {
-  const r = await (win ? exec("findstr", ["/M", `/C:${text}`, path]) : exec("grep", ["-qF", text, path])).catch(() => null);
+  const r = await (win ? exec("findstr", ["/M", `/C:${text}`, path.replace(/\//g, "\\")]) : exec("grep", ["-qF", text, path])).catch(() => null);
   return r?.code === 0;
 }
 
 export class BackgroundSessions {
   constructor() {
-    // Sessions by the agent that started them, and that link per session id.
+    // Sessions by the agent that started them, and the conversation that did per session id.
     this.kids = new Map();
     this.links = new Map();
   }
@@ -44,14 +44,20 @@ export class BackgroundSessions {
     });
   }
 
-  // The agent that started a background session: the Claude agent working in its folder or
-  // the nearest one above it. When several are, the one whose conversation holds
-  // `claude attach <id>` (`claude --bg` prints it); its session is the one with that agent's pid.
-  // A tie no conversation settles stays out of the list, and is tried again next time.
+  // The agent that started a background session: a Claude agent working in its folder or above
+  // it, whose conversation holds `claude attach <id>` (`claude --bg` prints it). Its session is
+  // the one with that agent's pid. The folder alone proves nothing: a session the person sent to
+  // the background, or one no conversation settles, stays out of the list and is tried again next
+  // time. The link is to the conversation, so it ends when the terminal moves to another (/clear).
   async parentOf(s, sessions, claudes) {
-    const known = this.links.get(s.id);
-    if (known && claudes.some((a) => a.address === known)) return known;
     const all = terminals();
+    const owners = claudes.flatMap((a) => {
+      const pid = all.find((t) => t.address === a.address)?.foreground?.pid;
+      const own = sessions.find((x) => pid != null && x?.pid === pid && x.sessionId && x.cwd);
+      return own ? [[a, own]] : [];
+    });
+    const known = owners.find(([, own]) => own.sessionId === this.links.get(s.id));
+    if (known) return known[0].address;
     const folders = new Map(panes().map((p) => [p.pane, p.cwd]));
     // Windows folders compare without case and with either slash.
     const win = window()?.platform === "windows";
@@ -60,25 +66,16 @@ export class BackgroundSessions {
       return win ? n.toLowerCase() : n;
     };
     const target = norm(s.cwd);
-    const under = claudes
-      .map((a) => [a, norm(folders.get(a.pane) ?? all.find((t) => t.address === a.address)?.cwd)])
-      .filter(([, c]) => c && (target === c || target.startsWith(`${c}/`)));
-    if (!under.length) return null;
-    const depth = Math.max(...under.map(([, c]) => c.length));
-    const near = under.filter(([, c]) => c.length === depth).map(([a]) => a);
-    let parent = near.length === 1 ? near[0].address : null;
-    for (const a of near.length > 1 ? near : []) {
-      const pid = all.find((t) => t.address === a.address)?.foreground?.pid;
-      const own = sessions.find((x) => pid != null && x?.pid === pid && x.sessionId && x.cwd);
-      if (!own) continue;
+    for (const [a, own] of owners) {
+      const folder = norm(folders.get(a.pane) ?? all.find((t) => t.address === a.address)?.cwd);
+      if (!folder || (target !== folder && !target.startsWith(`${folder}/`))) continue;
       // Claude keeps a conversation in ~/.claude/projects/<its folder, every other character a dash>/.
       if (await holds(`${home()}/.claude/projects/${own.cwd.replace(/[^A-Za-z0-9]/g, "-")}/${own.sessionId}.jsonl`, `claude attach ${s.id}`, win)) {
-        parent = a.address;
-        break;
+        this.links.set(s.id, own.sessionId);
+        return a.address;
       }
     }
-    if (parent) this.links.set(s.id, parent);
-    return parent;
+    return null;
   }
 
   // Attaches to a background session in a terminal of its own, over the tab. Closing the
